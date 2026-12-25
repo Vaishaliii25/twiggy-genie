@@ -1,0 +1,41 @@
+[project]
+name = "twiggy-genie"
+version = "0.1.0"
+description = "Twiggy commerce API, MCP server and the Genie ordering agent"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.168",
+  "uvicorn[standard]",
+  "sqlalchemy[asyncio]>=2.1",
+  "asyncpg",
+  "aiosqlite",
+  "pydantic[email]>=2",
+  "pydantic-settings",
+  "mcp>=1.30,<2",  # langchain-mcp-adapters does not support mcp 2.x yet
+  "deepagents>=0.7.56,<0.8",
+  "langchain-mcp-adapters>=0.3.2",
+  "langchain-google-genai>=4.6",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "httpx", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+log_level = "WARNING"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+ignore = [
+    "SIM905",  # split-string word lists
+    "SIM117",  # nested context managers
+]
