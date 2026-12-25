@@ -238,6 +238,20 @@ async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
     assert "preview" in kinds(events) and reply(events).endswith("Shall I place the order?")
 
 
+async def test_the_reply_language_follows_the_user(talk):
+    say = await talk()
+
+    async def told(text):
+        await say(text, AIMessage("ok"))
+        prompt = next(s for s in say.model.seen if isinstance(s, str))
+        return next(x for x in prompt.splitlines() if x.startswith("Write your whole reply in"))
+
+    assert "English." in await told("some chinese food")
+    assert "Hinglish" in await told("kuch teekha chahiye")
+    assert "Hinglish" in await told("ok")
+    assert "English." in await told("show me something else")
+
+
 async def test_tool_calls_are_capped(talk):
     say = await talk()
     events = await say("hi", calls(*[("view_cart", {"n": i}) for i in range(10)]))

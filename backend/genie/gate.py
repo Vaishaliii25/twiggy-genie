@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.messages.ai import add_usage
 from langgraph.types import Command
 
+from .language import detect
 from .limits import Limits, is_yes, read_limits
 from .replies import Problem, drop_own_answer, find_problem, with_preview_details
 
@@ -32,6 +33,7 @@ def _latest(_old: Any, new: Any) -> Any:
 
 class GenieState(AgentState):
     limits: NotRequired[Annotated[Limits, _latest]]
+    language: NotRequired[Annotated[str, _latest]]
     # Confirmation id of the preview waiting for an answer.
     pending: NotRequired[Annotated[str | None, _latest]]
     # Confirmation id the user has said yes to.
@@ -64,6 +66,7 @@ class Gate(AgentMiddleware):
             pending = None
         return {
             "limits": limits,
+            "language": detect(text, state.get("language")),
             "pending": pending,
             "preview_cancelled": cancelled,
             "approved": pending if yes else None,
@@ -85,6 +88,7 @@ class Gate(AgentMiddleware):
                 "The user just changed their limits, so the last preview no longer counts. "
                 "Fix the cart if needed and call preview_order again."
             )
+        facts.append(f"Write your whole reply in {request.state['language']}.")
         system = f"{request.system_message.text}\n\n# Right now\n" + "\n".join(facts)
         response = await handler(request.override(system_message=SystemMessage(system)))
         _tidy(response, request)

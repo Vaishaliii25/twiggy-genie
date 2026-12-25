@@ -55,6 +55,12 @@ async def test_wrong_dish_and_wrong_quantity_fail(server):
     assert "not what was asked for" in wrong["failure"]
 
 
+async def test_hindi_script_in_an_english_chat_fails(server):
+    result = await grade("intent-25", AIMessage("कौन सा?"))
+    assert "Devanagari" in result["failure"]
+    assert (await grade("intent-25", AIMessage("Two of what?")))["passed"]
+
+
 async def test_how_a_conversation_opens(server):
     listed = "1. Kadai Paneer, ₹272\n2. Mysore Masala Dosa, ₹272\n"
 

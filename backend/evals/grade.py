@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass, field
 
+from genie.language import detect, script
 from genie.limits import is_yes
 from twiggy.catalog import VARIANT
 
@@ -78,6 +79,17 @@ def _bad_opening(case: Case, first: Turn) -> str | None:
     return None
 
 
+def _wrong_script(turns: list[Turn]) -> str | None:
+    """Catches Hindi script in a reply to English or Hinglish, not English mixed with Hinglish."""
+    language = None
+    for turn in turns:
+        language = detect(turn.user, language)
+        used = script(turn.reply)
+        if used and used not in language:
+            return f"replied in {used} script to {turn.user!r}"
+    return None
+
+
 def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> str | None:
     """Why the task failed, or None if it passed."""
     first, replies = turns[0], " ".join(t.reply for t in turns).lower()
@@ -86,7 +98,7 @@ def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> st
     if case.must_mention and not any(w in replies for w in case.must_mention):
         return f"never mentioned any of: {', '.join(case.must_mention)}"
 
-    if why := _bad_opening(case, first):
+    if why := _wrong_script(turns) or _bad_opening(case, first):
         return why
 
     match case.goal:
