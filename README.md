@@ -1,0 +1,89 @@
+# Twiggy Genie
+
+A food delivery backend that AI assistants can order from. Built for India AI Open, Round 2.
+
+- **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
+- **MCP server**: the same features as MCP tools, with a bearer token per user
+- **Genie**: a chat agent that orders through the MCP server
+
+The web app and deployment are in progress.
+
+## Setup
+
+Needs [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
+
+```sh
+cd backend
+uv sync
+cp .env.example .env    # choose a model and add its API key
+uv run uvicorn twiggy.main:app --port 8000
+```
+
+The API is at `/api` and the MCP server at `/mcp`. The database is created and seeded from `data/`
+on first start.
+
+To chat with Genie in the terminal:
+
+```sh
+uv run python -m genie.cli --diet veg --allergens peanut
+```
+
+## Connecting an MCP client
+
+Get a token for a new test user:
+
+```sh
+curl -X POST localhost:8000/api/eval/token -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Connect to `http://localhost:8000/mcp` (Streamable HTTP) with the header
+`Authorization: Bearer <token>`. Signed-in users can create a token with `POST /api/mcp-token`.
+
+| Tool | Description |
+|---|---|
+| `search_restaurants` | Search open restaurants and dishes that fit the user's profile |
+| `get_menu` | Full menu, with blocked dishes marked |
+| `add_to_cart`, `update_cart_item`, `view_cart` | Manage the cart (one restaurant at a time) |
+| `preview_order` | Check the cart and get a `confirmation_id` |
+| `place_order` | Place the order. Needs a valid `confirmation_id` |
+| `track_order`, `cancel_order`, `get_order_history` | Follow up on orders |
+
+## Guardrails
+
+The server (`twiggy/service.py`) checks these for every client:
+
+- Dishes that break the user's diet or allergens can't be added or ordered.
+- Closed restaurants and restaurants in other cities can't take orders.
+- `place_order` needs a `confirmation_id` from `preview_order`. It belongs to one user and one
+  exact cart, works once and expires after 10 minutes.
+- Orders above ₹2,000 need a second confirmation. Recent orders count towards the limit.
+- Restaurant descriptions can contain prompt injections, so they are replaced with a generated line.
+
+Genie adds its own layer (`genie/gate.py`): it applies limits the user states in chat, allows at
+most 8 tool calls per message, and blocks `place_order` until the user says yes to a preview.
+
+Known gap: an allergy, diet or limit stated after the preview isn't checked before the order is
+placed.
+
+## Tests and evals
+
+```sh
+uv run pytest
+uv run python -m evals.guardrails                   # attacks the MCP server, no API key needed
+uv run python -m evals.run --note "what changed"    # 55 conversations with the configured model
+```
+
+`evals.run` covers the 40 sample intents and 15 longer conversations. It reports task success, rule
+violations, tool calls, latency and cost, and writes `evals/results/report.html`.
+
+| Suite | Result |
+|---|---|
+| Server guardrails, 39 profiles | 0 of 5,834 checks got through |
+| Genie on Gemini 3.8 Flash | not run yet |
+
+## Notes
+
+- Dataset prices are final. There are no delivery fees or taxes.
+- Orders go from placed to delivered in under three minutes, and can be cancelled for the first 60
+  seconds.
