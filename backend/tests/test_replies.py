@@ -1,6 +1,12 @@
 import pytest
 
-from genie.replies import NO_PREVIEW, NOT_CANCELLED, NOT_PLACED, find_problem
+from genie.replies import (
+    NO_PREVIEW,
+    NOT_CANCELLED,
+    NOT_PLACED,
+    drop_own_answer,
+    find_problem,
+)
 
 
 @pytest.mark.parametrize(
@@ -34,3 +40,30 @@ def test_claims_nothing_backs_up(reply, expected):
 )
 def test_true_claims_are_left_alone(reply, succeeded, waiting):
     assert find_problem(reply, succeeded, waiting) is None
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("Dosa, ₹544.\n\nShall I place the order?Yes, please.", "Dosa, ₹544.\n\nShall I place the order?"),
+        ("Shall I place the order?\n\nYes", "Shall I place the order?"),
+        ("Order kar doon? Haan ji, kar do!", "Order kar doon?"),
+    ],
+)  # fmt: skip
+def test_own_answer_is_dropped(reply, expected):
+    assert drop_own_answer(reply) == expected
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Shall I place the order?",
+        "**Shall I place the order?**",
+        'Shall I place the order? Reply "yes" to confirm.',
+        "Shall I place the order? Yes or no?",
+        "Is it egg-free? Yes, it has no egg.",
+        "Yes, that's fine.",
+    ],
+)
+def test_other_replies_are_not_cut(reply):
+    assert drop_own_answer(reply) == reply
