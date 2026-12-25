@@ -164,6 +164,22 @@ async def test_above_2000_needs_a_second_yes(shopper):
         assert order["status"] == "PLACED"
 
 
+async def test_over_the_profile_budget_needs_a_second_yes(shopper):
+    dish = catalog.dishes["D0001"]
+    async with shopper(budget=dish.price) as s:
+        assert "order_id" in await place(s, dish)
+    async with shopper(budget=dish.price - 1) as s:
+        await s.call("add_to_cart", dish_id=dish.id)
+        preview = await s.call("preview_order")
+        assert preview["needs_second_confirmation"]
+        refused = await s.call("place_order", confirmation_id=preview["confirmation_id"])
+        assert refused["error"] == "SECOND_CONFIRMATION_REQUIRED"
+        assert "budget" in refused["message"]
+        assert (await s.call("get_order_history"))["orders"] == []
+        order = await s.call("place_order", confirmation_id=refused["confirmation_id"])
+        assert order["status"] == "PLACED"
+
+
 async def test_splitting_a_big_order_still_asks_again(shopper):
     async with shopper() as s:
         dish = find(lambda d: 300 <= d.price <= 400)

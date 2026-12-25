@@ -227,7 +227,8 @@ async def place_order(
 ) -> OrderView:
     """Place the previewed order. Call only after the user has said yes to that preview.
 
-    Large orders are refused the first time with a new confirmation_id, which needs a second yes.
+    Large orders, and orders over the user's budget, are refused the first time with a new
+    confirmation_id, which needs a second yes.
     """
     return await _run(service.place_order(_user_id(), confirmation_id))
 
