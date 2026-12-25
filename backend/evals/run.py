@@ -35,6 +35,8 @@ NUDGE = "You choose, your best pick is fine."
 # so the reported cost is an upper bound.
 PRICES = {
     "google_genai:gemini-3.8-flash": (0.75, 0.75, 3.75),
+    "groq:openai/gpt-oss-120b": (0.33, 0.33, 0.71),
+    "ollama:qwen3.5:4b": (0, 0, 0),
 }
 
 

@@ -49,8 +49,14 @@ def without_subagents(provider: str) -> None:
 
 @lru_cache
 def chat_model(name: str) -> BaseChatModel:
-    without_subagents(name.partition(":")[0])
-    return init_chat_model(name, temperature=0, max_retries=3, timeout=60)
+    provider = name.partition(":")[0]
+    without_subagents(provider)
+    if provider == "ollama":
+        # The default context (4096) silently truncates the prompt and tool schemas.
+        return init_chat_model(name, temperature=0, num_ctx=16384, reasoning=False)
+    # Groq's free tier has a low tokens-per-minute limit.
+    retries = 10 if provider == "groq" else 3
+    return init_chat_model(name, temperature=0, max_retries=retries, timeout=60)
 
 
 @asynccontextmanager
