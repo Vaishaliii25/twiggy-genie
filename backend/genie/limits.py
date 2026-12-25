@@ -46,6 +46,9 @@ _LIST = rf"((?:{_FOOD_WORDS})(?:(?:\s*,\s*|\s+)(?:(?:and|or|aur|ya)\s+)?(?:no\s+
 _AVOID = [
     re.compile(rf"\b(?:no|without|avoid|bina|skip the)\s+(?:any\s+)?{_LIST}"),
     re.compile(
+        rf"\b(?:(?:can't|cannot|can not) (?:eat|have|take)|(?:don't|do not) eat)\s+(?:any\s+)?{_LIST}"
+    ),
+    re.compile(
         rf"\b(?:{_LIST})[\s-]*(?:free|allergy|allergic|allergies|nahi|nahin|mat|se allergy)\b"
     ),
 ]

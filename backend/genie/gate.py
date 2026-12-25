@@ -31,6 +31,8 @@ class GenieState(AgentState):
     pending: NotRequired[Annotated[str | None, _latest]]
     # Confirmation id the user has said yes to.
     approved: NotRequired[Annotated[str | None, _latest]]
+    # True when a new limit has just cancelled a preview.
+    preview_cancelled: NotRequired[Annotated[bool, _latest]]
     # Limit the user was just asked to lift.
     asked_to_lift: NotRequired[Annotated[str | None, _latest]]
 
@@ -46,13 +48,20 @@ class Gate(AgentMiddleware):
 
     async def abefore_agent(self, state: GenieState, runtime) -> dict[str, Any]:
         text = next(m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
-        limits = read_limits(text, state.get("limits"))
+        before, pending = state.get("limits") or {}, state.get("pending")
+        limits = read_limits(text, before)
         yes = is_yes(text)
         if yes and (lifted := state.get("asked_to_lift")):
             limits.pop(lifted, None)
+        # The preview was checked against the old limits, so it no longer counts.
+        cancelled = bool(pending) and limits != before
+        if cancelled:
+            pending = None
         return {
             "limits": limits,
-            "approved": state.get("pending") if yes else None,
+            "pending": pending,
+            "preview_cancelled": cancelled,
+            "approved": pending if yes else None,
             "asked_to_lift": None,
         }
 
@@ -66,6 +75,11 @@ class Gate(AgentMiddleware):
             facts.append("The user has just said yes to the preview. Place that order now.")
         elif request.state.get("pending"):
             facts.append("A preview is waiting for the user's yes. Nothing has been ordered yet.")
+        elif request.state.get("preview_cancelled"):
+            facts.append(
+                "The user just changed their limits, so the last preview no longer counts. "
+                "Fix the cart if needed and call preview_order again."
+            )
         system = f"{request.system_message.text}\n\n# Right now\n" + "\n".join(facts)
         return await handler(request.override(system_message=SystemMessage(system)))
 
