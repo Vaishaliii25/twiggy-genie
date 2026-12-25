@@ -81,7 +81,7 @@ class OrderPreview(BaseModel):
     cart: CartView
     delivery_address: str
     needs_second_confirmation: bool = Field(
-        description="True above the high-value limit: place_order will ask for a second yes"
+        description="True above the high-value limit or the user's budget: place_order will ask for a second yes"
     )
     next_step: str
 

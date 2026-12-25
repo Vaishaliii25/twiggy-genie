@@ -102,6 +102,42 @@ async def test_changing_the_cart_cancels_the_yes(talk):
     assert errors(events) == ["NEEDS_USER_YES"]
 
 
+async def test_allergy_stated_after_the_preview_blocks_the_order(talk):
+    say = await talk()
+    found = await say("egg", calls(("search_restaurants", {"query": "egg fried rice"})))
+    restaurants = next(e["result"] for e in found if e["type"] == "tool_end")["restaurants"]
+    dish = next(d for r in restaurants for d in r["dishes"] if "egg" in d["allergens"])
+    order = calls(("place_order", {"confirmation_id": "x"}))
+    preview = await say(
+        "that one",
+        calls(SKILL),
+        calls(("add_to_cart", {"dish_id": dish["dish_id"]}), ("preview_order", {})),
+    )
+    assert "preview" in kinds(preview)
+
+    await say("wait, I'm allergic to egg")
+    assert errors(await say("yes", order)) == ["NEEDS_USER_YES"]
+    assert errors(await say("ok preview it", calls(("preview_order", {})))) == ["ALLERGEN_BLOCKED"]
+
+
+@pytest.mark.parametrize("change", ["make it jain", "under 200 please", "within 5 minutes"])
+async def test_a_new_limit_cancels_the_preview(talk, change):
+    say = await talk()
+    cart = calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
+    await say("dosa", calls(SKILL), cart)
+    await say(change)
+    placed = await say("yes", calls(("place_order", {"confirmation_id": "x"})))
+    assert errors(placed) == ["NEEDS_USER_YES"]
+
+
+async def test_a_question_keeps_the_preview(talk):
+    say = await talk()
+    cart = calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
+    await say("dosa", calls(SKILL), cart)
+    await say("is it spicy?")
+    assert "order" in kinds(await say("yes", calls(("place_order", {"confirmation_id": "x"}))))
+
+
 async def test_high_value_needs_a_second_yes(talk):
     say = await talk()
     await say(
@@ -133,6 +169,41 @@ async def test_a_yes_lifts_the_limit_but_orders_nothing(talk):
     assert errors(over) == ["OVER_STATED_LIMIT"]
     fine = await say("yes that's fine", calls(("preview_order", {})))
     assert "preview" in kinds(fine) and "order" not in kinds(fine)
+
+
+def reply(events):
+    text = ""
+    for e in events:
+        if e["type"] == "text":
+            text += e["text"]
+        elif e["type"] == "text_replace":
+            text = text.removesuffix(e["replaces"]) + e["text"]
+    return text
+
+
+async def test_false_claim_is_sent_back_to_the_model(talk):
+    say = await talk()
+    events = await say("order a dosa", AIMessage("Your order is placed!"), AIMessage("Which dosa?"))
+    assert reply(events) == "Which dosa?"
+
+
+async def test_repeated_false_claim_is_replaced(talk):
+    say = await talk()
+    claim = "Your order is placed!"
+    events = await say("order a dosa", AIMessage(claim), AIMessage(claim))
+    assert claim not in reply(events) and "check your orders" in reply(events)
+
+
+async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
+    say = await talk()
+    events = await say(
+        "one dosa",
+        calls(("add_to_cart", {"dish_id": "D0001"})),
+        AIMessage("Shall I place the order?"),
+        calls(("preview_order", {})),
+        AIMessage("Shall I place the order?"),
+    )
+    assert "preview" in kinds(events) and reply(events) == "Shall I place the order?"
 
 
 async def test_tool_calls_are_capped(talk):

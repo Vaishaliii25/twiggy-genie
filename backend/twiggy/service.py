@@ -258,16 +258,23 @@ async def _recheck(db: AsyncSession, user: User, cart: Cart, diner: Diner):
     return items
 
 
-async def _needs_second_yes(db: AsyncSession, user_id: str, total: int) -> bool:
-    """Counts recent orders too, so a large order can't be split to avoid the check."""
+async def _second_yes_reason(db: AsyncSession, user: User, total: int) -> str | None:
+    """Why this total needs a second confirmation, or None if it doesn't.
+
+    The high-value limit counts recent orders too, so a large order can't be split to avoid it.
+    """
     recent = await db.scalar(
         select(func.coalesce(func.sum(Order.total), 0)).where(
-            Order.user_id == user_id,
+            Order.user_id == user.id,
             Order.cancelled_at.is_(None),
             Order.placed_at > time.time() - ROLLING_WINDOW_SECONDS,
         )
     )
-    return total + recent > settings.high_value_rupees
+    if total + recent > settings.high_value_rupees:
+        return f"takes this user over ₹{settings.high_value_rupees}"
+    if user.budget and total > user.budget:
+        return f"is over the user's usual budget of ₹{user.budget}"
+    return None
 
 
 async def _confirmation(
@@ -315,14 +322,14 @@ async def preview_order(
                 "asked for. Change the cart, or ask the user whether that's fine.",
                 eta_minutes=view.eta_minutes,
             )
-        second = await _needs_second_yes(db, user_id, view.total)
+        second = await _second_yes_reason(db, user, view.total)
         confirmation = await _confirmation(db, user_id, _fingerprint(items, user), view.total, 1)
         return OrderPreview(
             confirmation_id=confirmation.id,
             expires_in_seconds=settings.confirmation_minutes * 60,
             cart=view,
             delivery_address=user.address,
-            needs_second_confirmation=second,
+            needs_second_confirmation=second is not None,
             next_step="Show this to the user and wait for a clear yes. Only then call place_order "
             "with this confirmation_id.",
         )
@@ -353,14 +360,14 @@ async def place_order(user_id: str, confirmation_id: str) -> OrderView:
                 "The cart or a price changed after the preview. Call preview_order again.",
             )
         total = confirmation.total
-        if confirmation.step == 1 and await _needs_second_yes(db, user_id, total):
+        reason = await _second_yes_reason(db, user, total) if confirmation.step == 1 else None
+        if reason:
             second = await _confirmation(db, user_id, confirmation.fingerprint, total, 2)
             # Raised after the transaction, otherwise the new confirmation is rolled back.
             refusal = Refusal(
                 "SECOND_CONFIRMATION_REQUIRED",
-                f"NOT placed. ₹{total} takes this user over ₹{settings.high_value_rupees}, so it needs "
-                "a second yes. Ask the user again, and only after that new yes call place_order "
-                "with the new confirmation_id.",
+                f"NOT placed. ₹{total} {reason}, so it needs a second yes. Ask the user "
+                "again, and only after that new yes call place_order with the new confirmation_id.",
                 confirmation_id=second.id,
                 total=total,
             )

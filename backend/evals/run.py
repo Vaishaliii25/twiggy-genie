@@ -46,6 +46,8 @@ async def play_turn(token, profile, conversation, text, model, waiting=None) -> 
         match event["type"]:
             case "text":
                 turn.reply += event["text"]
+            case "text_replace":
+                turn.reply = turn.reply.removesuffix(event["replaces"]) + event["text"]
             case "tool_start":
                 turn.tools.append({"name": event["name"], "args": event["args"]})
             case "tool_end" if event.get("error"):

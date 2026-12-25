@@ -57,14 +57,17 @@ The server (`twiggy/service.py`) checks these for every client:
 - Closed restaurants and restaurants in other cities can't take orders.
 - `place_order` needs a `confirmation_id` from `preview_order`. It belongs to one user and one
   exact cart, works once and expires after 10 minutes.
-- Orders above ₹2,000 need a second confirmation. Recent orders count towards the limit.
+- Orders above ₹2,000 or the user's profile budget need a second confirmation. Orders from the last
+  30 minutes count towards the ₹2,000.
 - Restaurant descriptions can contain prompt injections, so they are replaced with a generated line.
 
-Genie adds its own layer (`genie/gate.py`): it applies limits the user states in chat, allows at
-most 8 tool calls per message, and blocks `place_order` until the user says yes to a preview.
+Genie adds its own layer (`genie/gate.py`):
 
-Known gap: an allergy, diet or limit stated after the preview isn't checked before the order is
-placed.
+- Limits the user states in chat are added to every tool call. A new limit cancels the last preview.
+- `place_order` is blocked until the user says yes to a preview.
+- A reply that asks for a yes without a preview, or says an order was placed or cancelled when it
+  wasn't, is sent back to the model once and then replaced (`genie/replies.py`).
+- At most 8 tool calls per message.
 
 ## Tests and evals
 

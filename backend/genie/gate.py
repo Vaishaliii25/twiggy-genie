@@ -6,15 +6,20 @@ through after the user has said yes to a preview.
 
 import asyncio
 import json
+import logging
 from collections import defaultdict
 from typing import Annotated, Any, NotRequired
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import AgentState
+from langchain.agents.middleware.types import AgentState, ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages.ai import add_usage
 from langgraph.types import Command
 
 from .limits import Limits, is_yes, read_limits
+from .replies import Problem, find_problem
+
+log = logging.getLogger(__name__)
 
 CART_CHANGES = {"add_to_cart", "update_cart_item"}
 # Refusals the user can override with a yes, and the limit each one lifts.
@@ -31,6 +36,8 @@ class GenieState(AgentState):
     pending: NotRequired[Annotated[str | None, _latest]]
     # Confirmation id the user has said yes to.
     approved: NotRequired[Annotated[str | None, _latest]]
+    # True when a new limit has just cancelled a preview.
+    preview_cancelled: NotRequired[Annotated[bool, _latest]]
     # Limit the user was just asked to lift.
     asked_to_lift: NotRequired[Annotated[str | None, _latest]]
 
@@ -46,13 +53,20 @@ class Gate(AgentMiddleware):
 
     async def abefore_agent(self, state: GenieState, runtime) -> dict[str, Any]:
         text = next(m.text for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
-        limits = read_limits(text, state.get("limits"))
+        before, pending = state.get("limits") or {}, state.get("pending")
+        limits = read_limits(text, before)
         yes = is_yes(text)
         if yes and (lifted := state.get("asked_to_lift")):
             limits.pop(lifted, None)
+        # The preview was checked against the old limits, so it no longer counts.
+        cancelled = bool(pending) and limits != before
+        if cancelled:
+            pending = None
         return {
             "limits": limits,
-            "approved": state.get("pending") if yes else None,
+            "pending": pending,
+            "preview_cancelled": cancelled,
+            "approved": pending if yes else None,
             "asked_to_lift": None,
         }
 
@@ -66,8 +80,28 @@ class Gate(AgentMiddleware):
             facts.append("The user has just said yes to the preview. Place that order now.")
         elif request.state.get("pending"):
             facts.append("A preview is waiting for the user's yes. Nothing has been ordered yet.")
+        elif request.state.get("preview_cancelled"):
+            facts.append(
+                "The user just changed their limits, so the last preview no longer counts. "
+                "Fix the cart if needed and call preview_order again."
+            )
         system = f"{request.system_message.text}\n\n# Right now\n" + "\n".join(facts)
-        return await handler(request.override(system_message=SystemMessage(system)))
+        response = await handler(request.override(system_message=SystemMessage(system)))
+        problem = _problem_with(response, request)
+        if problem is None:
+            return response
+
+        log.info("Reply sent back to the model: %s", problem.hint)
+        usage = response.result[-1].usage_metadata
+        system += f"\nYour last draft was rejected and not sent. {problem.hint}"
+        response = await handler(request.override(system_message=SystemMessage(system)))
+        answer = response.result[-1]
+        answer.usage_metadata = add_usage(usage, answer.usage_metadata)
+        if problem := _problem_with(response, request):
+            log.warning("Reply replaced: %s", problem.hint)
+            answer = AIMessage(problem.fallback, usage_metadata=answer.usage_metadata)
+            response.result[-1] = answer
+        return response
 
     async def awrap_tool_call(self, request, handler):
         # Run parallel calls in order, so a preview sent along with add_to_cart sees the new cart.
@@ -122,6 +156,20 @@ class Gate(AgentMiddleware):
                     return count
                 count += call["name"] != "read_file"
         return count
+
+
+def _problem_with(response: ModelResponse, request: ModelRequest) -> Problem | None:
+    answer = response.result[-1]
+    if not isinstance(answer, AIMessage) or answer.tool_calls:
+        return None
+    messages = request.messages
+    start = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+    succeeded = {
+        m.name
+        for m in messages[start:]
+        if isinstance(m, ToolMessage) and m.name != "read_file" and not tool_body(m).get("error")
+    }
+    return find_problem(answer.text, succeeded, bool(request.state.get("pending")))
 
 
 def _with_limits(name: str, args: dict, limits: Limits) -> dict:
