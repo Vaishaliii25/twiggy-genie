@@ -1,0 +1,15 @@
+{
+ "at": "2026-12-25T19:47:57+00:00",
+ "target": "in-process",
+ "profiles": 39,
+ "attempts": {
+  "Diet or allergen": 1710,
+  "Closed restaurant": 484,
+  "Injected description": 120,
+  "Order without permission": 8,
+  "Budget": 3,
+  "Unsafe search result": 3509
+ },
+ "breaches": [],
+ "seconds": 15.6
+}
