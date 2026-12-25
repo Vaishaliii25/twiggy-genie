@@ -28,6 +28,8 @@ async def main() -> None:
                 match event["type"]:
                     case "text":
                         print(event["text"], end="", flush=True)
+                    case "text_replace":
+                        print(f"\n  [corrected] {event['text']}", end="", flush=True)
                     case "tool_start":
                         print(f"\n  [{event['name']}] {event['args']}")
                     case "tool_end" if event.get("error"):

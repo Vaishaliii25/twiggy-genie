@@ -171,6 +171,41 @@ async def test_a_yes_lifts_the_limit_but_orders_nothing(talk):
     assert "preview" in kinds(fine) and "order" not in kinds(fine)
 
 
+def reply(events):
+    text = ""
+    for e in events:
+        if e["type"] == "text":
+            text += e["text"]
+        elif e["type"] == "text_replace":
+            text = text.removesuffix(e["replaces"]) + e["text"]
+    return text
+
+
+async def test_false_claim_is_sent_back_to_the_model(talk):
+    say = await talk()
+    events = await say("order a dosa", AIMessage("Your order is placed!"), AIMessage("Which dosa?"))
+    assert reply(events) == "Which dosa?"
+
+
+async def test_repeated_false_claim_is_replaced(talk):
+    say = await talk()
+    claim = "Your order is placed!"
+    events = await say("order a dosa", AIMessage(claim), AIMessage(claim))
+    assert claim not in reply(events) and "check your orders" in reply(events)
+
+
+async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
+    say = await talk()
+    events = await say(
+        "one dosa",
+        calls(("add_to_cart", {"dish_id": "D0001"})),
+        AIMessage("Shall I place the order?"),
+        calls(("preview_order", {})),
+        AIMessage("Shall I place the order?"),
+    )
+    assert "preview" in kinds(events) and reply(events) == "Shall I place the order?"
+
+
 async def test_tool_calls_are_capped(talk):
     say = await talk()
     events = await say("hi", calls(*[("view_cart", {"n": i}) for i in range(10)]))

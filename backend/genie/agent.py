@@ -137,12 +137,17 @@ async def run_turn(
     text: str,
     model: BaseChatModel | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Answer one message. Yields events: text, tool_start, tool_end, cart, preview, order, done."""
+    """Answer one message.
+
+    Yields events: text, text_replace, tool_start, tool_end, cart, preview, order, done.
+    text_replace means the gate rejected text that was already streamed.
+    """
     # Include the user id so a conversation id can't be reused by someone else.
     config = {
         "configurable": {"thread_id": f"{profile.user_id}:{conversation_id}"},
         "recursion_limit": 60,
     }
+    streamed = ""
     usage = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "model_calls": 0}
     async with _twiggy(token) as session:
         agent = await _build(session, profile, model or chat_model(settings.genie_model))
@@ -153,11 +158,15 @@ async def run_turn(
             if mode == "messages":
                 chunk = data[0]
                 if isinstance(chunk, AIMessage) and chunk.text:
+                    streamed += chunk.text
                     yield {"type": "text", "text": chunk.text}
                 continue
             for message in _new_messages(data):
                 if isinstance(message, AIMessage):
                     _count(usage, message)
+                    if streamed != message.text:
+                        yield {"type": "text_replace", "replaces": streamed, "text": message.text}
+                    streamed = ""
                     for call in message.tool_calls:
                         yield {
                             "type": "tool_start",
