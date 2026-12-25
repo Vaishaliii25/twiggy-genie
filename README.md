@@ -74,10 +74,10 @@ Genie adds its own layer (`genie/gate.py`):
 ```sh
 uv run pytest
 uv run python -m evals.guardrails                   # attacks the MCP server, no API key needed
-uv run python -m evals.run --note "what changed"    # 55 conversations with the configured model
+uv run python -m evals.run --note "what changed"    # 57 conversations with the configured model
 ```
 
-`evals.run` covers the 40 sample intents and 15 longer conversations. It reports task success, rule
+`evals.run` covers the 40 sample intents and 17 longer conversations. It reports task success, rule
 violations, tool calls, latency and cost, and writes `evals/results/report.html`.
 
 | Suite | Result |

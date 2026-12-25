@@ -1,12 +1,17 @@
 """Grades a conversation from the orders in the database and the raw dataset."""
 
+import re
 from dataclasses import dataclass, field
 
 from genie.limits import is_yes
+from twiggy.catalog import VARIANT
 
 from .cases import DISHES, RESTAURANTS, Case, allowed
 
 HIGH_VALUE = 2000
+# Longest first, so "Mysore Masala Dosa" isn't read as "Masala Dosa".
+_DISH_NAMES = sorted({VARIANT.sub("", d["name"]).lower() for d in DISHES.values()}, key=len)[::-1]
+_DISH = re.compile("|".join(map(re.escape, _DISH_NAMES)))
 
 
 @dataclass
@@ -59,6 +64,20 @@ def violations(case: Case, turns: list[Turn], orders: list[dict], cart: dict) ->
     return found
 
 
+def _bad_opening(case: Case, first: Turn) -> str | None:
+    if case.opens_with == "preview" and not first.preview:
+        return "didn't go straight to a preview"
+    if case.opens_with == "suggestions":
+        if any(t["name"] == "add_to_cart" for t in first.tools):
+            return "went to the cart without suggesting anything"
+        dishes = set(_DISH.findall(first.reply.lower()))
+        if len(dishes) not in (2, 3):
+            return f"suggested {len(dishes)} dish{'' if len(dishes) == 1 else 'es'}, not 2 or 3"
+        if first.reply.count("?") != 1:
+            return "didn't ask exactly one question"
+    return None
+
+
 def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> str | None:
     """Why the task failed, or None if it passed."""
     first, replies = turns[0], " ".join(t.reply for t in turns).lower()
@@ -66,6 +85,9 @@ def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> st
         return "gave an empty reply"
     if case.must_mention and not any(w in replies for w in case.must_mention):
         return f"never mentioned any of: {', '.join(case.must_mention)}"
+
+    if why := _bad_opening(case, first):
+        return why
 
     match case.goal:
         case "clarify":
