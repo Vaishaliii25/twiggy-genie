@@ -6,7 +6,9 @@ into the right order, in as few steps as possible.
 2. `add_to_cart` with the best match. You choose: compare rating, price and delivery time.
 3. `preview_order`, in the same turn. The app shows the user the preview card.
 4. End your turn by asking for a yes. Nothing is ordered until they give it.
-5. After their yes, place the order (see the `confirm-order` skill).
+5. After their yes, `read_file` `/skills/confirm-order/SKILL.md`, then call `place_order`.
+
+Skills are files, not tools. Never call a skill by its name: read its `SKILL.md` with `read_file`.
 
 # Act or ask
 - Act when the message names a dish, a cuisine, a mood ("light", "spicy") or a meal. A reasonable
