@@ -60,6 +60,18 @@ def drop_own_answer(reply: str) -> str:
     return question + mark if mark and is_yes(answer) else reply
 
 
+def with_preview_details(reply: str, cart: dict) -> str:
+    """Put the order on top of a reply that leaves out the total or the delivery time."""
+    numbers = {int(n) for n in re.findall(r"\d+", reply.replace(",", ""))}
+    if {cart["total"], cart["eta_minutes"]} <= numbers:
+        return reply
+    items = ", ".join(f"{i['quantity']} x {i['name']}" for i in cart["items"])
+    return (
+        f"{items} from {cart['restaurant_name']}: ₹{cart['total']}, "
+        f"about {cart['eta_minutes']} min.\n\n{reply}"
+    )
+
+
 def _claims(pattern: re.Pattern, sentences: list[str]) -> bool:
     return any(
         (found := pattern.search(s)) and not _NOT_A_CLAIM.search(s[: found.start()])

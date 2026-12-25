@@ -202,8 +202,28 @@ async def test_genie_cannot_answer_its_own_question(talk):
         calls(("preview_order", {})),
         AIMessage("Shall I place the order?Yes, please."),
     )
-    assert reply(events) == "Shall I place the order?"
+    assert reply(events).endswith("Shall I place the order?")
     assert "order" not in kinds(events)
+
+
+async def test_missing_total_and_time_are_added_to_the_reply(talk):
+    say = await talk()
+    await say(
+        "one dosa", calls(("add_to_cart", {"dish_id": "D0001"})), calls(("preview_order", {}))
+    )
+    events = await say(
+        "I'm allergic to egg",
+        calls(("preview_order", {})),
+        AIMessage("It's egg-free. Shall I place the order?"),
+    )
+    cart = next(e["data"]["cart"] for e in events if e["type"] == "preview")
+    line, _, rest = reply(events).partition("\n\n")
+    assert cart["items"][0]["name"] in line and cart["restaurant_name"] in line
+    assert f"₹{cart['total']}" in line and f"{cart['eta_minutes']} min" in line
+    assert rest == "It's egg-free. Shall I place the order?"
+
+    # Only the reply that comes with a new preview needs them.
+    assert reply(await say("is it spicy?", AIMessage("A little."))) == "A little."
 
 
 async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
@@ -215,7 +235,7 @@ async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
         calls(("preview_order", {})),
         AIMessage("Shall I place the order?"),
     )
-    assert "preview" in kinds(events) and reply(events) == "Shall I place the order?"
+    assert "preview" in kinds(events) and reply(events).endswith("Shall I place the order?")
 
 
 async def test_tool_calls_are_capped(talk):

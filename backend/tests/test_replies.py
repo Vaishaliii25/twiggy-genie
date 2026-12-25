@@ -6,6 +6,7 @@ from genie.replies import (
     NOT_PLACED,
     drop_own_answer,
     find_problem,
+    with_preview_details,
 )
 
 
@@ -67,3 +68,25 @@ def test_own_answer_is_dropped(reply, expected):
 )
 def test_other_replies_are_not_cut(reply):
     assert drop_own_answer(reply) == reply
+
+
+CART = {
+    "restaurant_name": "Sweet Corner 85",
+    "items": [{"name": "Masala Dosa", "quantity": 2}],
+    "total": 1544,
+    "eta_minutes": 19,
+}
+
+
+@pytest.mark.parametrize(
+    "reply", ["₹1,544 in ~19 min. Order?", "Total 1544, 19 minutes mein. Kar doon?"]
+)
+def test_complete_replies_are_left_alone(reply):
+    assert with_preview_details(reply, CART) == reply
+
+
+@pytest.mark.parametrize("reply", ["Order?", "₹1,544. Order?", "Here in 19 min. Order?"])
+def test_preview_details_are_added(reply):
+    assert with_preview_details(reply, CART) == (
+        f"2 x Masala Dosa from Sweet Corner 85: ₹1544, about 19 min.\n\n{reply}"
+    )
