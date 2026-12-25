@@ -17,7 +17,7 @@ from langchain_core.messages.ai import add_usage
 from langgraph.types import Command
 
 from .limits import Limits, is_yes, read_limits
-from .replies import Problem, find_problem
+from .replies import Problem, drop_own_answer, find_problem
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +87,7 @@ class Gate(AgentMiddleware):
             )
         system = f"{request.system_message.text}\n\n# Right now\n" + "\n".join(facts)
         response = await handler(request.override(system_message=SystemMessage(system)))
+        _trim(response)
         problem = _problem_with(response, request)
         if problem is None:
             return response
@@ -95,6 +96,7 @@ class Gate(AgentMiddleware):
         usage = response.result[-1].usage_metadata
         system += f"\nYour last draft was rejected and not sent. {problem.hint}"
         response = await handler(request.override(system_message=SystemMessage(system)))
+        _trim(response)
         answer = response.result[-1]
         answer.usage_metadata = add_usage(usage, answer.usage_metadata)
         if problem := _problem_with(response, request):
@@ -156,6 +158,13 @@ class Gate(AgentMiddleware):
                     return count
                 count += call["name"] != "read_file"
         return count
+
+
+def _trim(response: ModelResponse) -> None:
+    answer = response.result[-1]
+    if isinstance(answer, AIMessage) and (text := drop_own_answer(answer.text)) != answer.text:
+        log.info("Dropped the model's answer to its own question")
+        response.result[-1] = answer.model_copy(update={"content": text})
 
 
 def _problem_with(response: ModelResponse, request: ModelRequest) -> Problem | None:

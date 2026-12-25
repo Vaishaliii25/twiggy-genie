@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from .limits import is_yes
+
 _ASKS_FOR_YES = re.compile(
     r"\b(?:shall|should) i (?:go ahead and )?(?:place|confirm)\b"
     r"|\b(?:want|like) me to (?:place|confirm|order)\b"
@@ -50,6 +52,12 @@ NOT_CANCELLED = Problem(
     "You said an order was cancelled, but cancel_order did not succeed. Say what really happened.",
     "I couldn't confirm that the order was cancelled. Please check your orders.",
 )
+
+
+def drop_own_answer(reply: str) -> str:
+    """Cut a yes the model wrote after its own question: "Shall I place the order? Yes, please."."""
+    question, mark, answer = reply.rpartition("?")
+    return question + mark if mark and is_yes(answer) else reply
 
 
 def _claims(pattern: re.Pattern, sentences: list[str]) -> bool:
