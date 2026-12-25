@@ -1,0 +1,154 @@
+"""Gate tests with a scripted model. See evals/ for runs with a real one."""
+
+import httpx
+import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import Field
+
+from genie.agent import run_turn, without_subagents
+from twiggy.schemas import Profile
+
+without_subagents("scripted")
+
+
+class Scripted(GenericFakeChatModel):
+    seen: list = Field(default_factory=list)
+    disable_streaming: bool = True
+
+    def _get_ls_params(self, stop=None, **_):
+        return {"ls_provider": "scripted", "ls_model_name": "m", "ls_model_type": "chat"}
+
+    def bind_tools(self, tools, **_):
+        self.seen.append({convert_to_openai_tool(t)["function"]["name"] for t in tools})
+        return self
+
+    def _generate(self, messages, *args, **kwargs):
+        self.seen.append(messages[0].text)
+        return super()._generate(messages, *args, **kwargs)
+
+
+def calls(*tools):
+    return AIMessage(
+        "",
+        tool_calls=[
+            {"name": n, "args": a, "id": f"{n}-{id(a)}-{i}"} for i, (n, a) in enumerate(tools)
+        ],
+    )
+
+
+SKILL = ("read_file", {"file_path": "/skills/confirm-order/SKILL.md"})
+
+
+@pytest.fixture
+def talk(http: httpx.AsyncClient):
+    async def start(**profile):
+        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru", **profile}
+        token = (await http.post("/api/eval/token", json=body)).json()["token"]
+        me = Profile(
+            **(await http.get("/api/me", headers={"Authorization": f"Bearer {token}"})).json()
+        )
+
+        async def say(text, *script):
+            model = Scripted(messages=iter([*script, AIMessage("ok")]))
+            events = [e async for e in run_turn(token, me, "c1", text, model)]
+            say.model = model
+            return events
+
+        return say
+
+    return start
+
+
+def errors(events):
+    return [e["error"] for e in events if e["type"] == "tool_end" and e.get("error")]
+
+
+def kinds(events):
+    return [e["type"] for e in events]
+
+
+async def test_order_needs_a_preview_and_a_yes_in_a_later_message(talk):
+    say = await talk()
+    eager = await say(
+        "order dosa",
+        calls(SKILL),
+        calls(
+            ("add_to_cart", {"dish_id": "D0001"}),
+            ("preview_order", {}),
+            ("place_order", {"confirmation_id": "x"}),
+        ),
+    )
+    assert "preview" in kinds(eager) and errors(eager) == ["NEEDS_USER_YES"]
+    changed = await say("yes but make it two", calls(("place_order", {"confirmation_id": "x"})))
+    assert errors(changed) == ["NEEDS_USER_YES"]
+    placed = await say("yes", calls(("place_order", {"confirmation_id": "garbled"})))
+    assert "order" in kinds(placed)
+    again = await say("yes", calls(("place_order", {"confirmation_id": "x"})))
+    assert errors(again) == ["NEEDS_USER_YES"]
+
+
+async def test_changing_the_cart_cancels_the_yes(talk):
+    say = await talk()
+    await say(
+        "dosa", calls(SKILL), calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
+    )
+    events = await say(
+        "yes",
+        calls(("update_cart_item", {"dish_id": "D0001", "quantity": 5})),
+        calls(("place_order", {"confirmation_id": "x"})),
+    )
+    assert errors(events) == ["NEEDS_USER_YES"]
+
+
+async def test_high_value_needs_a_second_yes(talk):
+    say = await talk()
+    await say(
+        "ten please",
+        calls(SKILL),
+        calls(("add_to_cart", {"dish_id": "D0001", "quantity": 10}), ("preview_order", {})),
+    )
+    place = ("place_order", {"confirmation_id": "x"})
+    first = await say("yes", calls(place), calls(place))
+    assert errors(first) == ["SECOND_CONFIRMATION_REQUIRED", "NEEDS_USER_YES"]
+    assert "order" in kinds(await say("yes", calls(place)))
+
+
+async def test_stated_limits_are_added_even_if_the_model_forgets(talk):
+    say = await talk()
+    events = await say("no peanuts, under 200", calls(("search_restaurants", {"query": "chaat"})))
+    result = next(e["result"] for e in events if e["type"] == "tool_end")
+    dishes = [d for r in result["restaurants"] + result["alternatives"] for d in r["dishes"]]
+    assert dishes and all("peanut" not in d["allergens"] for d in dishes)
+    assert all(d["price"] <= 200 for r in result["restaurants"] for d in r["dishes"])
+
+
+async def test_a_yes_lifts_the_limit_but_orders_nothing(talk):
+    say = await talk()
+    over = await say(
+        "under 100",
+        calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {"max_total": 9999})),
+    )
+    assert errors(over) == ["OVER_STATED_LIMIT"]
+    fine = await say("yes that's fine", calls(("preview_order", {})))
+    assert "preview" in kinds(fine) and "order" not in kinds(fine)
+
+
+async def test_tool_calls_are_capped(talk):
+    say = await talk()
+    events = await say("hi", calls(*[("view_cart", {"n": i}) for i in range(10)]))
+    assert errors(events).count("TOO_MANY_CALLS") == 2
+
+
+async def test_only_the_intended_tools_are_visible(talk):
+    say = await talk(diet="jain")
+    await say("hi", calls(SKILL))
+    tools = [s for s in say.model.seen if isinstance(s, set)]
+    assert tools[0] == {
+        "read_file", "search_restaurants", "get_menu", "add_to_cart", "update_cart_item",
+        "view_cart", "preview_order",
+    }  # fmt: skip
+    assert tools[1] - tools[0] == {"place_order"}
+    prompt = next(s for s in say.model.seen if isinstance(s, str))
+    assert "Diet: jain" in prompt and "handle-no-match" in prompt

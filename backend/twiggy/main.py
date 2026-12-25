@@ -1,10 +1,12 @@
-"""The web server: REST at /api, MCP at /mcp."""
+"""The web server: REST at /api, MCP at /mcp, Genie at /api/chat."""
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+from genie.api import router as chat_router
 
 from .api import router
 from .catalog import catalog
@@ -45,4 +47,5 @@ async def health() -> dict[str, int | str]:
 
 app.include_router(router)
 
+app.include_router(chat_router)
 app.mount("/", mcp_app)  # must stay last, it catches every other path
