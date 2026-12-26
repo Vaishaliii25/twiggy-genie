@@ -194,6 +194,18 @@ async def test_repeated_false_claim_is_replaced(talk):
     assert claim not in reply(events) and "check your orders" in reply(events)
 
 
+async def test_genie_cannot_answer_its_own_question(talk):
+    say = await talk()
+    events = await say(
+        "one dosa",
+        calls(("add_to_cart", {"dish_id": "D0001"})),
+        calls(("preview_order", {})),
+        AIMessage("Shall I place the order?Yes, please."),
+    )
+    assert reply(events) == "Shall I place the order?"
+    assert "order" not in kinds(events)
+
+
 async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
     say = await talk()
     events = await say(
