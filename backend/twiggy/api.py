@@ -1,8 +1,11 @@
 """REST API used by the web app, plus the token endpoint for automated tests."""
 
+import asyncio
+from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
 
@@ -178,6 +181,27 @@ async def orders(user: CurrentUser) -> OrderHistory:
 @router.get("/orders/{order_id}")
 async def order(user: CurrentUser, order_id: str) -> OrderView:
     return await service.track_order(user.id, order_id)
+
+
+@router.get("/orders/{order_id}/events")
+async def order_events(user: CurrentUser, order_id: str) -> StreamingResponse:
+    """Server-sent events: the order now, then again each time its status changes."""
+    first = await service.track_order(user.id, order_id)  # a wrong id should be a plain 404
+
+    async def events() -> AsyncIterator[str]:
+        view, sent = first, None
+        while True:
+            if view.status != sent:
+                sent = view.status
+                yield f"data: {view.model_dump_json()}\n\n"
+            if sent in ("DELIVERED", "CANCELLED"):
+                return
+            await asyncio.sleep(2)
+            view = await service.track_order(user.id, order_id)
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
 
 
 @router.post("/orders/{order_id}/cancel")

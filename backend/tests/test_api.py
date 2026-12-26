@@ -1,8 +1,10 @@
+import json
 import uuid
 
 import pytest
 
 from twiggy.catalog import Diner, Filters, catalog
+from twiggy.config import settings
 
 
 def bearer(token):
@@ -79,3 +81,23 @@ async def test_search_cache_never_crosses_constraints(server):
     safe = catalog.search(f, diner(avoid=("peanut",)))
     everything = [d for r in safe.restaurants + safe.alternatives for d in r.dishes]
     assert everything and all("peanut" not in d.allergens for d in everything)
+
+
+async def test_order_events_push_each_status(http, monkeypatch):
+    monkeypatch.setattr(settings, "simulator_speed", 60)
+    token = (await http.post("/api/eval/token", json={"diet": "nonveg"})).json()["token"]
+    me = {"Authorization": f"Bearer {token}"}
+    await http.post("/api/cart/items", json={"dish_id": "D0001"}, headers=me)
+    preview = (await http.post("/api/orders/preview", headers=me)).json()
+    body = {"confirmation_id": preview["confirmation_id"]}
+    order = (await http.post("/api/orders", json=body, headers=me)).json()
+
+    text = (await http.get(f"/api/orders/{order['order_id']}/events", headers=me)).text
+    seen = [json.loads(line[6:])["status"] for line in text.splitlines() if line]
+    assert seen[-1] == "DELIVERED" and len(seen) > 1
+
+    other = (await http.post("/api/eval/token", json={"diet": "nonveg"})).json()["token"]
+    stolen = await http.get(
+        f"/api/orders/{order['order_id']}/events", headers={"Authorization": f"Bearer {other}"}
+    )
+    assert stolen.status_code == 404
