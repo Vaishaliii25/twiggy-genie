@@ -7,8 +7,6 @@ A food delivery backend that AI assistants can order from. Built for India AI Op
 - **Genie**: a chat agent that orders through the MCP server
 - **Web app**: chat with Genie, a live cart and order tracking (React)
 
-Deployment is in progress.
-
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, and Node.js 22.12 or newer.
@@ -105,6 +103,17 @@ violations, tool calls, latency and cost, and writes `evals/results/report.html`
 |---|---|
 | Server guardrails, 39 profiles | 0 of 5,834 checks got through |
 | Genie on Gemini 3.8 Flash | not run yet |
+
+## Deployment
+
+`render.yaml` describes the app and a Postgres database on [Render](https://render.com), both on the
+free plan. In Render, choose New > Blueprint, connect this repo and enter `GROQ_API_KEY` when asked.
+
+- The free service sleeps after 15 minutes without traffic. The next request takes about a minute.
+- Render deletes free databases after 30 days.
+- To use another model, change `GENIE_MODEL` in `render.yaml` and add its key in the Render dashboard.
+
+To attack the deployed MCP server: `uv run python -m evals.guardrails --url https://<your-app>`
 
 ## Notes
 
