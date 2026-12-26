@@ -5,22 +5,30 @@ A food delivery backend that AI assistants can order from. Built for India AI Op
 - **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
 - **MCP server**: the same features as MCP tools, with a bearer token per user
 - **Genie**: a chat agent that orders through the MCP server
+- **Web app**: chat with Genie, a live cart and order tracking (React)
 
-The web app and deployment are in progress.
+Deployment is in progress.
 
 ## Setup
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer.
+Needs [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, and Node.js 22.12 or newer.
 
 ```sh
-cd backend
+cd web
+npm install
+npm run build
+
+cd ../backend
 uv sync
 cp .env.example .env    # choose a model and add its API key
 uv run uvicorn twiggy.main:app --port 8000
 ```
 
-The API is at `/api` and the MCP server at `/mcp`. The database is created and seeded from `data/`
+Open http://localhost:8000 for the web app. The API is at `/api` and the MCP server at `/mcp`. The database is created and seeded from `data/`
 on first start.
+
+While working on the web app, keep the server running and use `npm run dev` in `web/`. It reloads on
+every change and sends API calls to port 8000.
 
 To chat with Genie in the terminal:
 
@@ -38,7 +46,8 @@ curl -X POST localhost:8000/api/eval/token -H 'content-type: application/json' \
 ```
 
 Connect to `http://localhost:8000/mcp` (Streamable HTTP) with the header
-`Authorization: Bearer <token>`. Signed-in users can create a token with `POST /api/mcp-token`.
+`Authorization: Bearer <token>`. Signed-in users can create a token from their profile in the
+web app, or with `POST /api/mcp-token`.
 
 | Tool | Description |
 |---|---|
