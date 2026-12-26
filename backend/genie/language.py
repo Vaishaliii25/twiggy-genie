@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 ENGLISH = "English"
+HINDI = "the user's language, in Devanagari script"
 HINGLISH = "Hinglish (Hindi written in English letters, never in Hindi script)"
 
 # Common words only. Dish names and "bhai" turn up in English messages too.

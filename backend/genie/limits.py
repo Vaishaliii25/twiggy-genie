@@ -57,6 +57,13 @@ _STOP = re.compile(
     r"\b(?:so|but|please|under|below|within|for|in|that|which|i|we|my|get|order|want)\b.*"
 )
 
+# "two of us are Jain" is about some of the guests, so it isn't a limit on the whole order.
+_COUNT = r"\b(?:\d+|one|two|three|four|five|six|some|few|ek|do|teen|chaar)"
+_DIET = r"(?:pure |strictly )?(?:jain|veg|vegetarian|eggetarian)"
+_SOME_GUESTS = re.compile(
+    rf"{_COUNT}\s+(?:of (?:us|them)\s+|people\s+|guests\s+|friends\s+|log\s+)?"
+    rf"(?:are|is|hain|hai)\s+{_DIET}\b|{_COUNT}\s+{_DIET}\s+(?:people|guests|friends|log)\b"
+)
 _NONVEG = re.compile(r"\bnon[\s-]?veg(?:etarian)?\b")
 _DIETS = (
     ("jain", re.compile(r"\bjain\b")),
@@ -105,6 +112,7 @@ def read_limits(text: str, current: Limits | None = None) -> Limits:
     if avoid:
         limits["avoid_allergens"] = sorted(avoid)
 
+    text = _SOME_GUESTS.sub(" ", text)
     if _NONVEG.search(text):
         limits.pop("diet", None)  # back to the profile's diet, which the server still enforces
     else:
@@ -129,11 +137,19 @@ _POLITE = set(
 )
 
 
+_HINDI_YES = set("हाँ हां हा जी ठीक सही बिल्कुल ओके यस पक्का".split())
+_HINDI_POLITE = set("है कर दो करो दीजिए दीजिये ऑर्डर भाई प्लीज़ प्लीज कृपया धन्यवाद".split())
+
+
 def is_yes(text: str) -> bool:
     """True for a plain yes. "yes but make it two" doesn't count."""
     text = text.lower().replace("’", "'")
     if "?" in text:
         return False
+    # \w leaves out Hindi vowel signs, so split on spaces and punctuation instead.
+    hindi = set(re.split(r"[\s,.!।]+", text)) - {""}
+    if hindi & _HINDI_YES and hindi <= _HINDI_YES | _HINDI_POLITE:
+        return True
     rest, phrases = _YES_PHRASES.subn(" ", text)
     words = re.findall(r"[^\W_]+(?:'\w+)?", rest)
     said_yes = phrases > 0 or any(w in _YES for w in words) or text.strip() in ("👍", "✅")

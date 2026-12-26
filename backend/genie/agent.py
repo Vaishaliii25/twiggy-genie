@@ -1,9 +1,9 @@
 """The Genie agent. It reaches Twiggy only through the MCP server."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,47 +15,50 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
-from deepagents.backends import FilesystemBackend
 from deepagents.middleware.filesystem import FilesystemMiddleware
-from deepagents.middleware.skills import SkillsMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_mcp_adapters.tools import load_mcp_tools
-from langgraph.checkpoint.memory import InMemorySaver
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from twiggy.config import settings
 from twiggy.schemas import Profile
 
-from .gate import Gate, tool_body
+from . import memory
+from .gate import BY_GATE, Gate
+from .limits import Limits
+from .planner import PlannerGate, build_planner, check_plan, planner_tool
+from .tools import tool_body, with_limits
 
-HERE = Path(__file__).parent
-PROMPT = (HERE / "prompt.md").read_text()
-# Hidden from the model until it reads the skill that lists them.
-SKILL_TOOLS = {"place_order", "track_order", "cancel_order", "get_order_history"}
-# TODO: use a persistent checkpointer once this is deployed.
-checkpointer = InMemorySaver()
+PROMPT = (Path(__file__).parent / "prompt.md").read_text()
 
 
-def without_subagents(provider: str) -> None:
-    """Turn off the general-purpose subagent that Deep Agents adds by default."""
+def trim_deep_agents(provider: str) -> None:
+    """Turn off the parts of Deep Agents that an ordering agent doesn't need."""
     register_harness_profile(
         provider,
-        HarnessProfile(general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False)),
+        HarnessProfile(
+            general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
+            excluded_tools=frozenset({"read_file"}),
+        ),
     )
 
 
 @lru_cache
 def chat_model(name: str) -> BaseChatModel:
     provider = name.partition(":")[0]
-    without_subagents(provider)
+    trim_deep_agents(provider)
     if provider == "ollama":
         # The default context (4096) silently truncates the prompt and tool schemas.
         return init_chat_model(name, temperature=0, num_ctx=16384, reasoning=False)
-    # Groq's free tier has a low tokens-per-minute limit.
-    retries = 10 if provider == "groq" else 3
+    if settings.genie_backup_model:
+        retries = 1  # switch to the backup instead of making the user wait
+    else:
+        # Groq's free tier has a low tokens-per-minute limit.
+        retries = 10 if provider == "groq" else 3
     return init_chat_model(name, temperature=0, max_retries=retries, timeout=60)
 
 
@@ -93,28 +96,43 @@ def _facts(profile: Profile, cart: dict, now: datetime) -> str:
     )
 
 
-async def _build(session: ClientSession, profile: Profile, model: BaseChatModel):
-    cart = (await session.call_tool("view_cart", {})).structuredContent
+def _middleware(gate: AgentMiddleware, backup: BaseChatModel | None) -> list[AgentMiddleware]:
+    # Deep Agents always adds file tools. read_file is the fewest it allows, and it is excluded.
+    middleware = [gate, FilesystemMiddleware(tools=["read_file"])]
+    return [*middleware, ModelFallbackMiddleware(backup)] if backup else middleware
+
+
+async def _build(
+    session: ClientSession,
+    profile: Profile,
+    model: BaseChatModel,
+    backup: BaseChatModel | None,
+    count: Callable[[AIMessage], None],
+):
+    async def call(tool: str, **args) -> dict:
+        return (await session.call_tool(tool, args)).structuredContent
+
+    cart, history = await call("view_cart"), await call("get_order_history", limit=1)
     tools = await load_mcp_tools(session)
-    files = FilesystemBackend(root_dir=HERE, virtual_mode=True)
+    facts = _facts(profile, cart, datetime.now(ZoneInfo("Asia/Kolkata")))
+    cap = settings.max_tool_calls
+    planner = build_planner(model, tools, _middleware(PlannerGate(facts, cap, count), backup))
+
+    async def plan(request: str, limits: Limits) -> dict:
+        async def get_menu(restaurant_id: str) -> dict:
+            args = with_limits("get_menu", {"restaurant_id": restaurant_id}, limits)
+            return await call("get_menu", **args) or {"error": "NOT_FOUND"}
+
+        done = await planner.ainvoke({"messages": [HumanMessage(request)], "limits": limits})
+        return await check_plan(done.get("structured_response"), limits, get_menu)
+
+    gate = Gate(facts, cap, plan, bool(cart["items"]), bool(history["orders"]))
     return create_deep_agent(
         model,
-        tools=[t for t in tools if t.name not in SKILL_TOOLS],
+        tools=[*tools, planner_tool],
         system_prompt=PROMPT,
-        backend=files,
-        checkpointer=checkpointer,
-        middleware=[
-            Gate(
-                _facts(profile, cart, datetime.now(ZoneInfo("Asia/Kolkata"))),
-                settings.max_tool_calls,
-            ),
-            FilesystemMiddleware(backend=files, tools=["read_file"]),
-            SkillsMiddleware(
-                backend=files,
-                sources=["/skills/"],
-                tools=[t for t in tools if t.name in SKILL_TOOLS],
-            ),
-        ],
+        checkpointer=memory.saver(),
+        middleware=_middleware(gate, backup),
     )
 
 
@@ -136,6 +154,7 @@ async def run_turn(
     conversation_id: str,
     text: str,
     model: BaseChatModel | None = None,
+    backup: BaseChatModel | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Answer one message.
 
@@ -150,7 +169,10 @@ async def run_turn(
     streamed = ""
     usage = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "model_calls": 0}
     async with _twiggy(token) as session:
-        agent = await _build(session, profile, model or chat_model(settings.genie_model))
+        if model is None:
+            model = chat_model(settings.genie_model)
+            backup = chat_model(name) if (name := settings.genie_backup_model) else None
+        agent = await _build(session, profile, model, backup, partial(_count, usage))
         stream = agent.astream(
             {"messages": [HumanMessage(text)]}, config, stream_mode=["messages", "updates"]
         )
@@ -175,9 +197,6 @@ async def run_turn(
                             "args": call["args"],
                         }
                 elif isinstance(message, ToolMessage):
-                    if message.name == "read_file":
-                        yield {"type": "tool_end", "id": message.tool_call_id, "name": "read_file"}
-                        continue
                     body = tool_body(message)
                     yield {
                         "type": "tool_end",
@@ -201,6 +220,8 @@ def _new_messages(update: dict[str, Any]) -> list:
 
 
 def _count(usage: dict[str, int], message: AIMessage) -> None:
+    if (message.id or "").startswith(BY_GATE):
+        return  # written by code, no model was called
     usage["model_calls"] += 1
     if seen := message.usage_metadata:
         usage["input_tokens"] += seen["input_tokens"]

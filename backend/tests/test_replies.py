@@ -1,12 +1,17 @@
 import pytest
 
+from genie.language import ENGLISH, HINGLISH, detect
 from genie.replies import (
     NO_PREVIEW,
     NOT_CANCELLED,
     NOT_PLACED,
+    NOT_YET,
     drop_own_answer,
     find_problem,
+    order_question,
+    with_order_question,
     with_preview_details,
+    yes_means_order,
 )
 
 
@@ -90,3 +95,61 @@ def test_preview_details_are_added(reply):
     assert with_preview_details(reply, CART) == (
         f"2 x Masala Dosa from Sweet Corner 85: ₹1544, about 19 min.\n\n{reply}"
     )
+
+
+@pytest.mark.parametrize(
+    ("language", "question"),
+    [
+        (ENGLISH, "Shall I place the order?"),
+        (HINGLISH, "Order place kar doon?"),
+        (detect("एक डोसा"), "क्या मैं ऑर्डर कर दूँ?"),
+        (detect("ஒரு தோசை"), "Shall I place the order?"),
+    ],
+)
+def test_the_order_question_is_written_by_code(language, question):
+    reply = "Rasmalai, ₹124.\n\nKya aap is order ko confirm karna chahenge?"
+    asked = with_order_question(reply, order_question(language), new_preview=True)
+    assert asked == f"Rasmalai, ₹124.\n\n{question}"
+    assert yes_means_order(asked)
+
+
+@pytest.mark.parametrize(
+    ("reply", "asks"),
+    [
+        ("A little spicy.", True),
+        ("It's egg-free. Would you like to keep this order?", True),
+        ("Kya aap is order ko confirm karna chahenge?", True),
+        ("Want a drink with that?", False),
+        ("Shall I empty your cart first?", False),
+        ("Should I replace your order with a thali?", False),
+        ("Which one would you like to order?", False),
+    ],
+)
+def test_other_questions_are_kept_while_a_preview_waits(reply, asks):
+    after = with_order_question(reply, order_question(ENGLISH), new_preview=False)
+    assert yes_means_order(after) is asks
+    assert asks or after == reply
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Great! Aapka order confirm ho gaya hai, 38 min mein deliver hoga.",
+        "Your order is confirmed!",
+        "No worries, your order is confirmed.",
+        "Done, your order is on its way.",
+        "आपका ऑर्डर हो गया है।",
+    ],
+)
+def test_no_order_is_claimed_while_a_preview_waits(reply):
+    assert find_problem(reply, set(), preview_waiting=True) is NOT_YET
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["Quantity do kar di hai. Order place kar doon?", "Your updated order: 2 x Dosa, ₹544.",
+     "Your order isn't placed yet.", "Order update ho gaya hai.",
+     "Once you say yes, your order is placed."],
+)  # fmt: skip
+def test_waiting_replies_are_not_claims(reply):
+    assert find_problem(reply, set(), preview_waiting=True) is None

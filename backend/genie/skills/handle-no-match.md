@@ -1,7 +1,3 @@
----
-name: handle-no-match
-description: What to do when a search finds nothing, or a dish is refused for an allergy, a diet, a closed restaurant, the price or the delivery time.
----
 # When there is no match
 
 1. Read `no_match_reason` or the refusal `message`. It is the true reason, so use it.

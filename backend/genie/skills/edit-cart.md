@@ -1,7 +1,3 @@
----
-name: edit-cart
-description: Change a cart that already has dishes. Use for "make it two", "remove the dosa", "swap the paneer for something less spicy", "add a dessert" or a change of restaurant.
----
 # Edit the cart
 
 - **Quantity** ("make it two"): `update_cart_item` with the new total quantity, not the difference.

@@ -29,6 +29,9 @@ from genie.limits import is_yes, read_limits
         ("under 30 minutes", {"max_eta_minutes": 30}),
         ("non-vegetarian thali", {}),
         ("veg biryani", {}),
+        ("dinner for 8, two are jain, one has a peanut allergy", {"avoid_allergens": ["peanut"]}),
+        ("2 jain guests and 3 others", {}),
+        ("we are all jain", {"diet": "jain"}),
     ],
 )  # fmt: skip
 def test_read_limits(text, expected):
@@ -54,6 +57,8 @@ def test_limits_carry_over_and_change():
         "yes, looks good",
         "👍",
         "theek hai",
+        "हाँ",
+        "जी हाँ, कर दो",
     ],
 )
 def test_yes(text):
@@ -63,7 +68,7 @@ def test_yes(text):
 @pytest.mark.parametrize(
     "text",
     ["yes but make it two", "no", "not yet", "yes?", "ok what about dessert", "don't place the order",
-     "nahi", "haan par kam teekha", "please", "thanks", "wait", "", "I said yes to my friend"],
+     "nahi", "haan par kam teekha", "please", "thanks", "wait", "", "नहीं", "हाँ लेकिन दो", "I said yes to my friend"],
 )  # fmt: skip
 def test_not_a_yes(text):
     assert not is_yes(text)

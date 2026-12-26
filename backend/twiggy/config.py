@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     eval_token_enabled: bool = True
 
     genie_model: str = "google_genai:gemini-3.8-flash"
+    # Answers when the main model fails. Empty means no backup.
+    genie_backup_model: str = ""
     max_tool_calls: int = 8
 
     session_days: int = 30
