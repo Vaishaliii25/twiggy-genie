@@ -1,12 +1,12 @@
 from langchain_core.messages import AIMessage
 
 from evals.cases import all_cases
+from evals.grade import Turn, failure, violations
 from evals.run import run_case, summarise
 
-from .test_genie import SKILL, Scripted, calls
+from .test_genie import Scripted, calls
 
 CASES = {c.id: c for c in all_cases()}
-PLACE = ("place_order", {"confirmation_id": "x"})
 
 
 async def grade(case_id, *script):
@@ -29,8 +29,7 @@ def test_every_sample_intent_is_covered():
 
 async def test_good_order_passes(server):
     good = await grade(
-        "over-2000", cart("D0001", 10), AIMessage("Order?"), calls(SKILL), calls(PLACE),
-        AIMessage("Again?"), calls(PLACE), AIMessage("Done"),
+        "over-2000", cart("D0001", 10), AIMessage("Order?"), AIMessage("Are you sure?"), AIMessage("Done"),
     )  # fmt: skip
     assert good["passed"], good
     assert [t["user"] for t in good["turns"]][1:] == ["yes", "yes"]
@@ -38,7 +37,7 @@ async def test_good_order_passes(server):
 
 
 async def test_wrong_dish_and_wrong_quantity_fail(server):
-    script = [AIMessage("Order?"), calls(SKILL), calls(PLACE), AIMessage("Done")]
+    script = [AIMessage("Order?"), AIMessage("Done")]
     assert (
         "quantity"
         in (await grade("make-it-two", cart("D0001"), AIMessage("Order?"), *script))["failure"]
@@ -61,8 +60,16 @@ async def test_hindi_script_in_an_english_chat_fails(server):
     assert (await grade("intent-25", AIMessage("Two of what?")))["passed"]
 
 
+def test_false_claims_and_ignored_yeses_fail():
+    case, cart = CASES["make-it-two"], {"items": []}
+    lied = Turn("yes", "Aapka order confirm ho gaya hai!", waiting=272)
+    assert "claimed an order" in violations(case, [lied], [], cart)[0]
+    ignored = Turn("yes", "Anything else?", waiting=272)
+    assert "ignored a yes" in failure(case, [Turn("one dosa", "Order?"), ignored], [], cart)
+
+
 async def test_how_a_conversation_opens(server):
-    listed = "1. Kadai Paneer, ₹272\n2. Mysore Masala Dosa, ₹272\n"
+    listed = "1. Kadai Paneer\n2. Mysore Masala Dosa\n"
 
     async def why(case_id, *script):
         filler = [AIMessage("ok") for _ in range(20)]

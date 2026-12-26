@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from genie.api import router as chat_router
+from genie.memory import open_chats
 
 from .api import router
 from .catalog import catalog
@@ -22,7 +23,7 @@ mcp_app = mcp.streamable_http_app()
 async def lifespan(_: FastAPI):
     await init_db()
     await catalog.load()
-    async with mcp.session_manager.run():
+    async with mcp.session_manager.run(), open_chats():
         yield
 
 

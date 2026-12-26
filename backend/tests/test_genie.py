@@ -1,5 +1,7 @@
 """Gate tests with a scripted model. See evals/ for runs with a real one."""
 
+import uuid
+
 import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -7,10 +9,10 @@ from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
-from genie.agent import run_turn, without_subagents
+from genie.agent import run_turn, trim_deep_agents
 from twiggy.schemas import Profile
 
-without_subagents("scripted")
+trim_deep_agents("scripted")
 
 
 class Scripted(GenericFakeChatModel):
@@ -32,13 +34,11 @@ class Scripted(GenericFakeChatModel):
 def calls(*tools):
     return AIMessage(
         "",
-        tool_calls=[
-            {"name": n, "args": a, "id": f"{n}-{id(a)}-{i}"} for i, (n, a) in enumerate(tools)
-        ],
+        tool_calls=[{"name": n, "args": a, "id": uuid.uuid4().hex} for n, a in tools],
     )
 
 
-SKILL = ("read_file", {"file_path": "/skills/confirm-order/SKILL.md"})
+ORDER = calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
 
 
 @pytest.fixture
@@ -73,7 +73,6 @@ async def test_order_needs_a_preview_and_a_yes_in_a_later_message(talk):
     say = await talk()
     eager = await say(
         "order dosa",
-        calls(SKILL),
         calls(
             ("add_to_cart", {"dish_id": "D0001"}),
             ("preview_order", {}),
@@ -83,7 +82,7 @@ async def test_order_needs_a_preview_and_a_yes_in_a_later_message(talk):
     assert "preview" in kinds(eager) and errors(eager) == ["NEEDS_USER_YES"]
     changed = await say("yes but make it two", calls(("place_order", {"confirmation_id": "x"})))
     assert errors(changed) == ["NEEDS_USER_YES"]
-    placed = await say("yes", calls(("place_order", {"confirmation_id": "garbled"})))
+    placed = await say("yes")
     assert "order" in kinds(placed)
     again = await say("yes", calls(("place_order", {"confirmation_id": "x"})))
     assert errors(again) == ["NEEDS_USER_YES"]
@@ -91,14 +90,9 @@ async def test_order_needs_a_preview_and_a_yes_in_a_later_message(talk):
 
 async def test_changing_the_cart_cancels_the_yes(talk):
     say = await talk()
-    await say(
-        "dosa", calls(SKILL), calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
-    )
-    events = await say(
-        "yes",
-        calls(("update_cart_item", {"dish_id": "D0001", "quantity": 5})),
-        calls(("place_order", {"confirmation_id": "x"})),
-    )
+    await say("dosa", calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {})))
+    await say("make it five", calls(("update_cart_item", {"dish_id": "D0001", "quantity": 5})))
+    events = await say("yes", calls(("place_order", {"confirmation_id": "x"})))
     assert errors(events) == ["NEEDS_USER_YES"]
 
 
@@ -110,7 +104,6 @@ async def test_allergy_stated_after_the_preview_blocks_the_order(talk):
     order = calls(("place_order", {"confirmation_id": "x"}))
     preview = await say(
         "that one",
-        calls(SKILL),
         calls(("add_to_cart", {"dish_id": dish["dish_id"]}), ("preview_order", {})),
     )
     assert "preview" in kinds(preview)
@@ -124,7 +117,7 @@ async def test_allergy_stated_after_the_preview_blocks_the_order(talk):
 async def test_a_new_limit_cancels_the_preview(talk, change):
     say = await talk()
     cart = calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
-    await say("dosa", calls(SKILL), cart)
+    await say("dosa", cart)
     await say(change)
     placed = await say("yes", calls(("place_order", {"confirmation_id": "x"})))
     assert errors(placed) == ["NEEDS_USER_YES"]
@@ -133,22 +126,21 @@ async def test_a_new_limit_cancels_the_preview(talk, change):
 async def test_a_question_keeps_the_preview(talk):
     say = await talk()
     cart = calls(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}))
-    await say("dosa", calls(SKILL), cart)
+    await say("dosa", cart)
     await say("is it spicy?")
-    assert "order" in kinds(await say("yes", calls(("place_order", {"confirmation_id": "x"}))))
+    assert "order" in kinds(await say("yes"))
 
 
 async def test_high_value_needs_a_second_yes(talk):
     say = await talk()
     await say(
         "ten please",
-        calls(SKILL),
         calls(("add_to_cart", {"dish_id": "D0001", "quantity": 10}), ("preview_order", {})),
     )
     place = ("place_order", {"confirmation_id": "x"})
-    first = await say("yes", calls(place), calls(place))
+    first = await say("yes", calls(place))
     assert errors(first) == ["SECOND_CONFIRMATION_REQUIRED", "NEEDS_USER_YES"]
-    assert "order" in kinds(await say("yes", calls(place)))
+    assert "order" in kinds(await say("yes"))
 
 
 async def test_stated_limits_are_added_even_if_the_model_forgets(talk):
@@ -220,10 +212,12 @@ async def test_missing_total_and_time_are_added_to_the_reply(talk):
     line, _, rest = reply(events).partition("\n\n")
     assert cart["items"][0]["name"] in line and cart["restaurant_name"] in line
     assert f"₹{cart['total']}" in line and f"{cart['eta_minutes']} min" in line
-    assert rest == "It's egg-free. Shall I place the order?"
+    assert rest == "It's egg-free.\n\nShall I place the order?"
 
-    # Only the reply that comes with a new preview needs them.
-    assert reply(await say("is it spicy?", AIMessage("A little."))) == "A little."
+    # Later replies only get the question, not the details again.
+    assert reply(await say("is it spicy?", AIMessage("A little."))) == (
+        "A little.\n\nShall I place the order?"
+    )
 
 
 async def test_asking_for_a_yes_without_a_preview_makes_one(talk):
@@ -260,12 +254,86 @@ async def test_tool_calls_are_capped(talk):
 
 async def test_only_the_intended_tools_are_visible(talk):
     say = await talk(diet="jain")
-    await say("hi", calls(SKILL))
-    tools = [s for s in say.model.seen if isinstance(s, set)]
-    assert tools[0] == {
-        "read_file", "search_restaurants", "get_menu", "add_to_cart", "update_cart_item",
-        "view_cart", "preview_order",
+    await say("hi")
+    basic = {
+        "search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart",
+        "preview_order", "meal_planner",
     }  # fmt: skip
-    assert tools[1] - tools[0] == {"place_order"}
+    assert next(s for s in say.model.seen if isinstance(s, set)) == basic
     prompt = next(s for s in say.model.seen if isinstance(s, str))
-    assert "Diet: jain" in prompt and "handle-no-match" in prompt
+    assert "Diet: jain" in prompt and "no past orders" in prompt and "Edit the cart" not in prompt
+
+    say = await talk()
+    await say("dosa", ORDER)
+    await say("yes")
+    await say("where is it?")
+    tools = next(s for s in say.model.seen if isinstance(s, set))
+    assert tools - basic == {"track_order", "cancel_order", "get_order_history"}
+    assert "Track or cancel" in next(s for s in say.model.seen if isinstance(s, str))
+
+
+async def test_code_places_the_order_after_a_yes(talk):
+    say = await talk()
+    await say("dosa", ORDER)
+    events = await say("yes", AIMessage("Done, about 35 minutes."))
+    assert "order" in kinds(events) and reply(events) == "Done, about 35 minutes."
+    # One model call, to write the reply.
+    assert events[-1]["usage"]["model_calls"] == 1
+    assert "After the user's yes" in next(s for s in say.model.seen if isinstance(s, str))
+
+
+async def test_a_yes_to_another_question_orders_nothing(talk):
+    say = await talk()
+    await say("dosa", ORDER)
+    await say("hmm", AIMessage("Would you like a drink with that?"))
+    assert "order" not in kinds(await say("yes", AIMessage("Shall I place the order?")))
+    assert "order" in kinds(await say("yes"))
+
+
+async def test_wrong_price_is_sent_back_then_replaced(talk):
+    say = await talk()
+    search = ("search_restaurants", {"query": "masala dosa"})
+    wrong = "1. Masala Dosa, ₹7, about 20 min\n\nWhich one?"
+    fixed = await say(
+        "something south indian", calls(search), AIMessage(wrong), AIMessage("Which one?")
+    )
+    assert reply(fixed) == "Which one?"
+    replaced = reply(await say("show me again", calls(search), AIMessage(wrong), AIMessage(wrong)))
+    assert "₹7," not in replaced and "Masala Dosa" in replaced and "Which one" in replaced
+
+
+async def test_a_backup_model_takes_over(http):
+    class Broken(Scripted):
+        def _generate(self, *args, **kwargs):
+            raise RuntimeError("rate limited")
+
+    body = {"diet": "veg", "allergens": [], "city": "Bengaluru"}
+    token = (await http.post("/api/eval/token", json=body)).json()["token"]
+    me = Profile(**(await http.get("/api/me", headers={"Authorization": f"Bearer {token}"})).json())
+    models = [Broken(messages=iter(())), Scripted(messages=iter([AIMessage("Which dish?")]))]
+    events = [e async for e in run_turn(token, me, "c1", "hi", *models)]
+    assert reply(events) == "Which dish?"
+
+
+async def test_a_hinglish_yes_places_the_order(talk):
+    say = await talk()
+    ask = AIMessage("Rasmalai ₹124.\n\nKya aap is order ko confirm karna chahenge?")
+    previewed = await say("ek rasmalai mangwa do", ORDER, ask)
+    assert reply(previewed).endswith("Order place kar doon?")
+    assert "order" in kinds(await say("yes"))
+
+
+async def test_an_unknown_tool_name_is_retried(http):
+    class Picky(Scripted):
+        def _generate(self, messages, *args, **kwargs):
+            if not self.seen or "doesn't exist" not in messages[0].text:
+                self.seen.append("rejected")
+                raise RuntimeError("Tool call validation failed: attempted to call tool 'x'")
+            return super()._generate(messages, *args, **kwargs)
+
+    body = {"diet": "veg", "allergens": [], "city": "Bengaluru"}
+    token = (await http.post("/api/eval/token", json=body)).json()["token"]
+    me = Profile(**(await http.get("/api/me", headers={"Authorization": f"Bearer {token}"})).json())
+    model = Picky(messages=iter([AIMessage("Which dish?")]))
+    events = [e async for e in run_turn(token, me, "c2", "hi", model)]
+    assert reply(events) == "Which dish?"

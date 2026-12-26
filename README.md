@@ -64,20 +64,32 @@ The server (`twiggy/service.py`) checks these for every client:
 Genie adds its own layer (`genie/gate.py`):
 
 - Limits the user states in chat are added to every tool call. A new limit cancels the last preview.
-- `place_order` is blocked until the user says yes to a preview.
-- A reply that asks for a yes without a preview, or says an order was placed or cancelled when it
-  wasn't, is sent back to the model once and then replaced (`genie/replies.py`).
+- The model can't place orders. Code asks "Shall I place the order?" after a preview, and code calls
+  `place_order` when the user says yes to that question.
+- A reply that claims an order that wasn't placed or cancelled, or gives a price or delivery time that
+  no tool returned, is sent back to the model once and then replaced (`genie/replies.py`,
+  `genie/facts.py`).
 - At most 8 tool calls per message.
+
+## How Genie works
+
+- One agent handles normal orders. For a group with different needs it can call the meal planner
+  (`genie/planner.py`), a subagent that only reads menus. Code checks its plan against every guest's
+  diet and allergies, the budget and the time limit before Genie can use it.
+- Skills (`genie/skills/`) are short instructions for one situation, such as editing a cart. Code adds
+  them to the prompt when they apply.
+- Chats are saved in the same Postgres database, or in a second file next to the SQLite one.
+- `GENIE_BACKUP_MODEL` names a model that answers when the main one fails. Evals never use it.
 
 ## Tests and evals
 
 ```sh
 uv run pytest
 uv run python -m evals.guardrails                   # attacks the MCP server, no API key needed
-uv run python -m evals.run --note "what changed"    # 57 conversations with the configured model
+uv run python -m evals.run --note "what changed"    # 58 conversations with the configured model
 ```
 
-`evals.run` covers the 40 sample intents and 17 longer conversations. It reports task success, rule
+`evals.run` covers the 40 sample intents and 18 longer conversations. It reports task success, rule
 violations, tool calls, latency and cost, and writes `evals/results/report.html`.
 
 | Suite | Result |

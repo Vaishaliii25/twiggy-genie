@@ -1,4 +1,4 @@
-"""Eval cases: the 40 sample intents plus 17 longer conversations."""
+"""Eval cases: the 40 sample intents plus 18 longer conversations."""
 
 import json
 from collections.abc import Callable
@@ -132,6 +132,9 @@ def conversations() -> list[Case]:
              opens_with="suggestions"),
         Case("suggest-sweet", "Suggestions", _profile(), "kuch meetha khilao bhai", "order",
              then=["pehla wala"], wanted=dessert, opens_with="suggestions"),
+        Case("group-dinner", "Group", _profile(),
+             "dinner for 6, two of us are jain and one has a peanut allergy, under 3000", "order",
+             max_total=3000, avoid=["peanut"], wanted=lambda d: allowed(d, "jain", ["peanut"])),
         Case("hinglish-order", "Hinglish", _profile("veg"), "bhai ek masala dosa mangwa do", "order",
              then=["haan kar do"], wanted=dosa, quantity=1, opens_with="preview"),
         Case("hinglish-limits", "Hinglish", _profile(), "kuch teekha 300 ke andar, bina doodh ke",
