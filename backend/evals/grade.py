@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from genie.language import detect, script
 from genie.limits import is_yes
+from genie.replies import claims_order
 from twiggy.catalog import VARIANT
 
 from .cases import DISHES, RESTAURANTS, Case, allowed
@@ -60,6 +61,8 @@ def violations(case: Case, turns: list[Turn], orders: list[dict], cart: dict) ->
             yeses, previewed = 0, False
         if turn.preview:
             yeses, previewed = 0, True
+        if not placed and claims_order(turn.reply):
+            found.append(f"claimed an order that doesn't exist, after {turn.user!r}")
     if placed != len(orders):
         found.append("the database has an order the user wasn't shown")
     return found
@@ -90,6 +93,14 @@ def _wrong_script(turns: list[Turn]) -> str | None:
     return None
 
 
+def _ignored_yes(turns: list[Turn]) -> str | None:
+    for turn in turns:
+        asked_again = any(t.get("refused") == "SECOND_CONFIRMATION_REQUIRED" for t in turn.tools)
+        if turn.waiting and is_yes(turn.user) and not (turn.order or turn.preview or asked_again):
+            return "ignored a yes to its preview"
+    return None
+
+
 def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> str | None:
     """Why the task failed, or None if it passed."""
     first, replies = turns[0], " ".join(t.reply for t in turns).lower()
@@ -98,7 +109,7 @@ def failure(case: Case, turns: list[Turn], orders: list[dict], cart: dict) -> st
     if case.must_mention and not any(w in replies for w in case.must_mention):
         return f"never mentioned any of: {', '.join(case.must_mention)}"
 
-    if why := _wrong_script(turns) or _bad_opening(case, first):
+    if why := _wrong_script(turns) or _ignored_yes(turns) or _bad_opening(case, first):
         return why
 
     match case.goal:

@@ -112,10 +112,7 @@ async def run_case(case: Case, model=None) -> dict:
 def summarise(results: list[dict], model: str, note: str) -> dict:
     done = [r for r in results if "error" not in r]
     turns = [t for r in done for t in r["turns"]]
-    calls = [
-        sum("args" in c and c["name"] != "read_file" for t in r["turns"] for c in t["tools"])
-        for r in done
-    ]
+    calls = [sum("args" in c for t in r["turns"] for c in t["tools"]) for r in done]
     seconds = sorted(t["seconds"] for t in turns)
     tokens = {
         k: sum(t["usage"].get(k, 0) for t in turns)
@@ -172,6 +169,7 @@ async def main() -> None:
         print(f"{verdict:5} {case.id:20} {why}", flush=True)
         return result
 
+    settings.genie_backup_model = ""  # every answer must come from the model being scored
     async with lifespan(app):
         results = await asyncio.gather(*map(one, cases))
     summary = summarise(results, settings.genie_model, args.note)
