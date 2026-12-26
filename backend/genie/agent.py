@@ -15,12 +15,14 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
+from deepagents.graph import DeepAgentState
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.graph import StateGraph
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -161,9 +163,8 @@ async def run_turn(
     Yields events: text, text_replace, tool_start, tool_end, cart, preview, order, done.
     text_replace means the gate rejected text that was already streamed.
     """
-    # Include the user id so a conversation id can't be reused by someone else.
     config = {
-        "configurable": {"thread_id": f"{profile.user_id}:{conversation_id}"},
+        "configurable": {"thread_id": _thread(profile.user_id, conversation_id)},
         "recursion_limit": 60,
     }
     streamed = ""
@@ -208,6 +209,32 @@ async def run_turn(
                     if message.name in CARDS and not body.get("error"):
                         yield {"type": CARDS[message.name], "data": body}
     yield {"type": "done", "usage": usage}
+
+
+class SavedChat(DeepAgentState):
+    pending: str | None
+
+
+async def saved_chat(user_id: str, conversation_id: str) -> dict[str, Any]:
+    """What was said, and the preview that still waits for a yes."""
+    config = {"configurable": {"thread_id": _thread(user_id, conversation_id)}}
+    # Messages are stored as changes, so they have to be read through a graph.
+    reader = StateGraph(SavedChat).add_node("reader", lambda _: {}).set_entry_point("reader")
+    state = (await reader.compile(checkpointer=memory.saver()).aget_state(config)).values
+    said, preview = [], None
+    for message in state.get("messages", []):
+        if isinstance(message, HumanMessage | AIMessage) and message.text:
+            role = "user" if isinstance(message, HumanMessage) else "genie"
+            said.append({"role": role, "text": message.text})
+        elif isinstance(message, ToolMessage) and message.name == "preview_order":
+            body = tool_body(message)
+            preview = body if body.get("confirmation_id") == state.get("pending") else None
+    return {"messages": said, "preview": preview}
+
+
+def _thread(user_id: str, conversation_id: str) -> str:
+    # Includes the user id, so a conversation id can't be reused by someone else.
+    return f"{user_id}:{conversation_id}"
 
 
 def _new_messages(update: dict[str, Any]) -> list:

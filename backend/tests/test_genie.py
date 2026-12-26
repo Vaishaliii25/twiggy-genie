@@ -56,6 +56,7 @@ def talk(http: httpx.AsyncClient):
             say.model = model
             return events
 
+        say.token = token
         return say
 
     return start
@@ -337,3 +338,19 @@ async def test_an_unknown_tool_name_is_retried(http):
     model = Picky(messages=iter([AIMessage("Which dish?")]))
     events = [e async for e in run_turn(token, me, "c2", "hi", model)]
     assert reply(events) == "Which dish?"
+
+
+async def test_a_chat_can_be_reloaded(talk, http):
+    say = await talk()
+    await say("one dosa", ORDER, AIMessage("Here you go."))
+    me = {"Authorization": f"Bearer {say.token}"}
+    saved = (await http.get("/api/chat/c1", headers=me)).json()
+    assert [m["role"] for m in saved["messages"]] == ["user", "genie"]
+    assert saved["messages"][1]["text"].endswith("Shall I place the order?")
+    assert saved["preview"]["cart"]["items"][0]["dish_id"] == "D0001"
+
+    await say("yes")
+    assert (await http.get("/api/chat/c1", headers=me)).json()["preview"] is None
+    other = (await http.post("/api/eval/token", json={"diet": "veg"})).json()["token"]
+    empty = await http.get("/api/chat/c1", headers={"Authorization": f"Bearer {other}"})
+    assert empty.json() == {"messages": [], "preview": None}
