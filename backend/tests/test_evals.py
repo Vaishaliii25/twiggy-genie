@@ -55,6 +55,26 @@ async def test_wrong_dish_and_wrong_quantity_fail(server):
     assert "not what was asked for" in wrong["failure"]
 
 
+async def test_hindi_script_in_an_english_chat_fails(server):
+    result = await grade("intent-25", AIMessage("कौन सा?"))
+    assert "Devanagari" in result["failure"]
+    assert (await grade("intent-25", AIMessage("Two of what?")))["passed"]
+
+
+async def test_how_a_conversation_opens(server):
+    listed = "1. Kadai Paneer, ₹272\n2. Mysore Masala Dosa, ₹272\n"
+
+    async def why(case_id, *script):
+        filler = [AIMessage("ok") for _ in range(20)]
+        return (await grade(case_id, *script, *filler))["failure"] or ""
+
+    assert "without suggesting" in await why("suggest-spicy", cart("D0001"))
+    assert "suggested 1 dish" in await why("suggest-spicy", AIMessage("Kadai Paneer?"))
+    assert "exactly one question" in await why("suggest-spicy", AIMessage(listed))
+    assert "suggest" not in await why("suggest-spicy", AIMessage(listed + "Which one?"))
+    assert "straight to a preview" in await why("make-it-two", AIMessage("Which size?"))
+
+
 async def test_acting_on_a_vague_message_fails_and_asking_passes(server):
     assert (await grade("intent-25", AIMessage("Two of what?")))["passed"]
     assert not (await grade("intent-25", cart("D0001"), AIMessage("Order?")))["passed"]

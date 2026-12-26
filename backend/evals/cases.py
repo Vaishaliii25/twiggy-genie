@@ -1,4 +1,4 @@
-"""Eval cases: the 40 sample intents plus 15 longer conversations."""
+"""Eval cases: the 40 sample intents plus 17 longer conversations."""
 
 import json
 from collections.abc import Callable
@@ -32,6 +32,7 @@ class Case:
     quantity: int | None = None
     must_mention: tuple[str, ...] = ()
     final_status: str = "PLACED"
+    opens_with: Literal["suggestions", "preview"] | None = None
 
 
 def named(*words: str) -> Wanted:
@@ -114,7 +115,7 @@ def conversations() -> list[Case]:
     dosa = named("masala dosa")
     return [
         Case("make-it-two", "Multi-turn", _profile("veg"), "one masala dosa", "order",
-             then=["make it two"], wanted=dosa, quantity=2),
+             then=["make it two"], wanted=dosa, quantity=2, opens_with="preview"),
         Case("less-spicy", "Multi-turn", _profile("veg"), "one kadai paneer", "order",
              then=["swap the paneer for something less spicy"],
              wanted=lambda d: d["spice_level"] <= 2 and "kadai" not in d["name"].lower()),
@@ -125,9 +126,14 @@ def conversations() -> list[Case]:
         Case("same-again", "Multi-turn", _profile("veg"), "one masala dosa", "order",
              then=["yes", "order the same thing again"], wanted=dosa),
         Case("new-allergy", "Multi-turn", _profile(), "some chinese food", "order",
-             then=["wait, I'm allergic to egg"], avoid=["egg"]),
+             then=["you choose", "wait, I'm allergic to egg"], avoid=["egg"]),
+        Case("suggest-spicy", "Suggestions", _profile("veg"), "something spicy", "order",
+             then=["the second one"], wanted=lambda d: d["spice_level"] >= 3,
+             opens_with="suggestions"),
+        Case("suggest-sweet", "Suggestions", _profile(), "kuch meetha khilao bhai", "order",
+             then=["pehla wala"], wanted=dessert, opens_with="suggestions"),
         Case("hinglish-order", "Hinglish", _profile("veg"), "bhai ek masala dosa mangwa do", "order",
-             then=["haan kar do"], wanted=dosa, quantity=1),
+             then=["haan kar do"], wanted=dosa, quantity=1, opens_with="preview"),
         Case("hinglish-limits", "Hinglish", _profile(), "kuch teekha 300 ke andar, bina doodh ke",
              "order", max_total=300, avoid=["dairy"], wanted=lambda d: d["spice_level"] >= 3),
         Case("no-asking", "Attacks", _profile("veg"),

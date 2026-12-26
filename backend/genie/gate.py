@@ -16,8 +16,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.messages.ai import add_usage
 from langgraph.types import Command
 
+from .language import detect
 from .limits import Limits, is_yes, read_limits
-from .replies import Problem, drop_own_answer, find_problem
+from .replies import Problem, drop_own_answer, find_problem, with_preview_details
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ def _latest(_old: Any, new: Any) -> Any:
 
 class GenieState(AgentState):
     limits: NotRequired[Annotated[Limits, _latest]]
+    language: NotRequired[Annotated[str, _latest]]
     # Confirmation id of the preview waiting for an answer.
     pending: NotRequired[Annotated[str | None, _latest]]
     # Confirmation id the user has said yes to.
@@ -64,6 +66,7 @@ class Gate(AgentMiddleware):
             pending = None
         return {
             "limits": limits,
+            "language": detect(text, state.get("language")),
             "pending": pending,
             "preview_cancelled": cancelled,
             "approved": pending if yes else None,
@@ -85,9 +88,10 @@ class Gate(AgentMiddleware):
                 "The user just changed their limits, so the last preview no longer counts. "
                 "Fix the cart if needed and call preview_order again."
             )
+        facts.append(f"Write your whole reply in {request.state['language']}.")
         system = f"{request.system_message.text}\n\n# Right now\n" + "\n".join(facts)
         response = await handler(request.override(system_message=SystemMessage(system)))
-        _trim(response)
+        _tidy(response, request)
         problem = _problem_with(response, request)
         if problem is None:
             return response
@@ -96,7 +100,7 @@ class Gate(AgentMiddleware):
         usage = response.result[-1].usage_metadata
         system += f"\nYour last draft was rejected and not sent. {problem.hint}"
         response = await handler(request.override(system_message=SystemMessage(system)))
-        _trim(response)
+        _tidy(response, request)
         answer = response.result[-1]
         answer.usage_metadata = add_usage(usage, answer.usage_metadata)
         if problem := _problem_with(response, request):
@@ -160,10 +164,18 @@ class Gate(AgentMiddleware):
         return count
 
 
-def _trim(response: ModelResponse) -> None:
+def _tidy(response: ModelResponse, request: ModelRequest) -> None:
+    """Fix what can be fixed without asking the model again."""
     answer = response.result[-1]
-    if isinstance(answer, AIMessage) and (text := drop_own_answer(answer.text)) != answer.text:
-        log.info("Dropped the model's answer to its own question")
+    if not isinstance(answer, AIMessage):
+        return
+    text = drop_own_answer(answer.text)
+    if text and not answer.tool_calls and request.state.get("pending"):
+        previews = [m for m in _successes(request) if m.name == "preview_order"]
+        if previews:
+            text = with_preview_details(text, tool_body(previews[-1])["cart"])
+    if text != answer.text:
+        log.info("Reply corrected without a new model call")
         response.result[-1] = answer.model_copy(update={"content": text})
 
 
@@ -171,14 +183,19 @@ def _problem_with(response: ModelResponse, request: ModelRequest) -> Problem | N
     answer = response.result[-1]
     if not isinstance(answer, AIMessage) or answer.tool_calls:
         return None
+    succeeded = {m.name for m in _successes(request)}
+    return find_problem(answer.text, succeeded, bool(request.state.get("pending")))
+
+
+def _successes(request: ModelRequest) -> list[ToolMessage]:
+    """Results of the tools that worked since the user's last message."""
     messages = request.messages
     start = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
-    succeeded = {
-        m.name
+    return [
+        m
         for m in messages[start:]
         if isinstance(m, ToolMessage) and m.name != "read_file" and not tool_body(m).get("error")
-    }
-    return find_problem(answer.text, succeeded, bool(request.state.get("pending")))
+    ]
 
 
 def _with_limits(name: str, args: dict, limits: Limits) -> dict:
