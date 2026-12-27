@@ -22,6 +22,8 @@ export function useChat(userId: string, handlers: Handlers) {
   const [messages, setMessages] = useState<Message[]>([])
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  // Said while the chat was loading or Genie was replying. Sent as soon as Genie is free.
+  const [waiting, setWaiting] = useState('')
   const latest = useRef(handlers)
   latest.current = handlers
   // Changes when the user starts a new chat, so a reply to the old one is dropped.
@@ -51,7 +53,7 @@ export function useChat(userId: string, handlers: Handlers) {
     }
   }, [conversation])
 
-  const say = useCallback(
+  const send = useCallback(
     async (text: string) => {
       const reply: Message = { id: newId(), role: 'genie', text: '', tools: [] }
       // Only the newest preview can still be confirmed.
@@ -87,11 +89,22 @@ export function useChat(userId: string, handlers: Handlers) {
     [conversation],
   )
 
+  const say = useCallback(
+    (text: string) => setWaiting((earlier) => (earlier ? `${earlier}\n${text}` : text)),
+    [],
+  )
+  useEffect(() => {
+    if (!waiting || busy || loading) return
+    setWaiting('')
+    send(waiting)
+  }, [waiting, busy, loading, send])
+
   const restart = useCallback(() => {
     const id = newId()
     localStorage.setItem(`twiggy-chat-${userId}`, id)
     current.current = id
     setMessages([])
+    setWaiting('')
     setBusy(false)
     setConversation(id)
   }, [userId])
@@ -102,7 +115,7 @@ export function useChat(userId: string, handlers: Handlers) {
     [],
   )
 
-  return { messages, busy, loading, say, restart, dropPreview }
+  return { messages, busy: busy || waiting !== '', loading, say, restart, dropPreview }
 }
 
 function applyEvent(m: Message, event: ChatEvent): Partial<Message> {
