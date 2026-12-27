@@ -1,7 +1,7 @@
 /** Genie serving a covered dish. The name is always written next to it. */
 export function Logo() {
   return (
-    <svg className="logo" viewBox="7 1 57 58" aria-hidden="true">
+    <svg className="logo" viewBox="7 1 57 61" aria-hidden="true">
       <g fill="#f5b700">
         <circle cx="24" cy="5" r="3.5" />
         <path d="M21.5 7h5l1.5 5h-8z" />
