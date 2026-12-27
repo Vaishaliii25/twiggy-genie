@@ -329,6 +329,11 @@ legend {
   min-height: 44px;
   text-align: left;
 }
+.preferences {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
 .for-now {
   display: grid;
   gap: 10px;
@@ -411,15 +416,13 @@ legend {
   max-width: 100%;
   min-width: 0;
 }
-.trace summary {
-  cursor: pointer;
-  list-style: none;
+.trace li {
   display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
   padding: 2px 0;
 }
-.trace summary::before {
+.trace li::before {
   content: '';
   width: 8px;
   height: 8px;
@@ -427,27 +430,18 @@ legend {
   border-radius: 50%;
   background: var(--green);
 }
-.trace .running summary::before {
+.trace .running::before {
   background: var(--haldi);
   animation: pulse 1.2s infinite;
 }
-.trace .refused summary::before {
+.trace .refused::before {
   background: var(--chilli);
 }
-.trace summary span {
+.trace span {
   color: var(--ink);
 }
 .trace em {
   font-style: normal;
-}
-.trace code {
-  display: block;
-  margin: 2px 0 6px 16px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--sunken);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
 }
 
 .composer {

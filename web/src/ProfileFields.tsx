@@ -12,6 +12,16 @@ const ALLERGENS = {
   shellfish: 'Shellfish',
 }
 
+const chosen = (userId: string) => `twiggy-preferences-${userId}`
+
+/** Someone who came in without an account and hasn't said what they eat. */
+export const noPreferences = (p: Profile) =>
+  !p.email && p.diet === 'nonveg' && !p.allergens.length && !p.budget && !localStorage.getItem(chosen(p.user_id))
+
+export const keepPreferences = (p: Profile) => localStorage.setItem(chosen(p.user_id), 'yes')
+
+const cityCentre = (city: unknown) => `City centre, ${city}`
+
 export function ProfileFields({ profile }: { profile?: Profile }) {
   return (
     <>
@@ -34,7 +44,8 @@ export function ProfileFields({ profile }: { profile?: Profile }) {
         <input
           name="address"
           maxLength={200}
-          defaultValue={profile?.address}
+          defaultValue={profile?.address === cityCentre(profile?.city) ? '' : profile?.address}
+          placeholder="City centre"
           autoComplete="street-address"
         />
       </label>
@@ -68,7 +79,8 @@ export function FoodFields({ profile }: { profile?: Profile }) {
                 type="radio"
                 name="diet"
                 value={value}
-                defaultChecked={value === (profile?.diet ?? 'veg')}
+                required
+                defaultChecked={profile && !noPreferences(profile) && value === profile.diet}
               />
               {label}
             </label>
@@ -102,7 +114,7 @@ export function readProfile(form: FormData, profile?: Profile) {
   return {
     name: form.get('name'),
     city: form.get('city'),
-    address: form.get('address'),
+    address: form.get('address') || cityCentre(form.get('city')),
     diet: form.get('diet'),
     allergens: [...form.getAll('allergens'), ...other],
     budget: budget ? Number(budget) : null,

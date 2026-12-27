@@ -104,7 +104,7 @@ async def _cart_view(db: AsyncSession, user: User) -> CartView:
     warnings = []
     if user.budget and total > user.budget:
         warnings.append(
-            f"₹{total} is ₹{total - user.budget} over the user's usual budget of ₹{user.budget}."
+            f"₹{total} is ₹{total - user.budget} over the usual budget of ₹{user.budget}."
         )
     if await open_group(db, user.id):
         added = await friends_dishes(db, user.id)

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { ProfileFields, readProfile } from './ProfileFields'
+import { keepPreferences, ProfileFields, readProfile } from './ProfileFields'
 import type { Profile } from './types'
 
 interface Props {
@@ -21,7 +21,9 @@ export function ProfileDialog({ profile, onSaved, onClose, onSignOut }: Props) {
     event.preventDefault()
     const changes = readProfile(new FormData(event.currentTarget), profile)
     try {
-      onSaved(await api<Profile>('PATCH', '/me', changes))
+      const saved = await api<Profile>('PATCH', '/me', changes)
+      keepPreferences(saved)
+      onSaved(saved)
       onClose()
     } catch (problem) {
       setError((problem as Error).message)
@@ -39,6 +41,10 @@ export function ProfileDialog({ profile, onSaved, onClose, onSignOut }: Props) {
     <dialog ref={dialog} onClose={onClose} aria-labelledby="profile-title">
       <form onSubmit={save}>
         <h2 id="profile-title">Your profile</h2>
+        <p className="muted">
+          These are your default preferences. Genie uses them for every order, so you don’t have to repeat
+          them.
+        </p>
         <ProfileFields profile={profile} />
         {error && (
           <p className="error" role="alert">

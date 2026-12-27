@@ -5,6 +5,7 @@ import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
 import { Text } from './Text'
 import { ToolTrace } from './ToolTrace'
+import { noPreferences } from './ProfileFields'
 import type { Group, Message, Order, Plan, Preview, Profile } from './types'
 import type { useChat } from './useChat'
 import { useVoice } from './useVoice'
@@ -27,9 +28,10 @@ interface Props {
   orders: Order[]
   group: Group | null
   onCancel: (id: string) => Promise<void>
+  onPreferences: () => void
 }
 
-export function Chat({ chat, profile, orders, group, onCancel }: Props) {
+export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: Props) {
   const { messages, busy, loading, say } = chat
   const [draft, setDraft] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -90,7 +92,17 @@ export function Chat({ chat, profile, orders, group, onCancel }: Props) {
           <div className="welcome">
             <h2>{profile.name ? `Hungry, ${profile.name}?` : 'What are you hungry for?'}</h2>
             <p>Don’t search for it. Just describe it, and Genie will find it.</p>
-            <p className="muted">{describe(profile)}</p>
+            {noPreferences(profile) ? (
+              <section className="card preferences">
+                <p>
+                  <b>Add your default preferences.</b> Genie is showing all food for now. Tell it your diet,
+                  allergies and budget, and it will only suggest what suits you.
+                </p>
+                <button onClick={onPreferences}>Add preferences</button>
+              </section>
+            ) : (
+              <p className="muted">{describe(profile)}</p>
+            )}
             <ForNow profile={profile} onPick={send} />
             <div className="starters">
               {STARTERS.map((text) => (

@@ -189,7 +189,7 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
           {!panelOpen && count > 0 && <b className="count">{count}</b>}
         </button>
       </header>
-      <Chat chat={chat} profile={profile} orders={orders} group={group} onCancel={cancel} />
+      <Chat chat={chat} profile={profile} orders={orders} group={group} onCancel={cancel} onPreferences={() => setDialog(true)} />
       <Panel
         open={panelOpen}
         cart={cart}
