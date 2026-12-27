@@ -38,7 +38,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         </h1>
         <p className="big">Your wish is Genie’s command.</p>
         <p>
-          Spicy, sweet or “kuch bhi”. Genie knows what you can’t eat, and never orders without your yes.
+          No searching, no scrolling. Describe what you’re craving and Genie finds it. It skips what you
+          can’t eat, and orders only when you say yes.
         </p>
         <button
           className="primary"

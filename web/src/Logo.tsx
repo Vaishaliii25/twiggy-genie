@@ -1,4 +1,4 @@
-/** Genie serving a covered dish. The name is always written next to it. */
+/** Genie serving a covered dish. The dish takes the text colour. */
 export function Logo() {
   return (
     <svg className="logo" viewBox="7 1 57 61" aria-hidden="true">
@@ -12,7 +12,7 @@ export function Logo() {
         <path d="M19.5 19v1.5M28.5 19v1.5" strokeWidth="3" />
         <path d="M19.5 25q4.5 3.5 9 0" strokeWidth="2.2" />
       </g>
-      <g fill="#eef6ef">
+      <g fill="currentColor">
         <circle cx="50.5" cy="9.5" r="2" />
         <path d="M40.5 21.5a10 10 0 0 1 20 0z" />
         <rect x="37.5" y="23" width="26" height="3" rx="1.5" />
