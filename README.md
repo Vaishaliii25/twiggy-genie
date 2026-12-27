@@ -7,7 +7,8 @@ A food delivery backend that AI assistants can order from. Built for India AI Op
 - **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
 - **MCP server**: the same features as MCP tools, with a bearer token per user
 - **Genie**: a chat agent that orders through the MCP server
-- **Web app**: chat with Genie by typing or speaking, a live cart and order tracking (React)
+- **Web app**: browse restaurants, search dishes and check out, or ask Genie by typing or speaking.
+  The cart and order tracking are live (React)
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together and why.
 
