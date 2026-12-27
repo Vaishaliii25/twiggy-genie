@@ -1,5 +1,6 @@
 """Settings, read from the environment (see .env.example)."""
 
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,7 +17,8 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite+aiosqlite:///{BACKEND / 'twiggy.db'}"
     data_dir: Path = ROOT / "data"
-    public_url: str = "http://localhost:8000"
+    # Render sets RENDER_EXTERNAL_URL to the address of the service.
+    public_url: str = os.getenv("RENDER_EXTERNAL_URL", "http://localhost:8000")
     # MCP server used by Genie. Empty means in-process.
     mcp_url: str = ""
     cors_origins: list[str] = ["http://localhost:5173"]
