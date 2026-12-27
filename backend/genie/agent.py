@@ -94,6 +94,7 @@ def _facts(profile: Profile, cart: dict, now: datetime) -> str:
             f"Allergic to: {', '.join(profile.allergens) or 'nothing'}",
             f"Usual budget: {budget}",
             f"Cart at the start of this turn: {in_cart}",
+            *cart["warnings"],
         ]
     )
 

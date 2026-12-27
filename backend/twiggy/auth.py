@@ -35,7 +35,7 @@ def check_password(password: str, stored: str | None) -> bool:
     return hmac.compare_digest(_scrypt(password, salt), digest) and stored is not None
 
 
-def _hash_token(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
@@ -43,13 +43,13 @@ async def issue_token(user_id: str, kind: str) -> str:
     token = f"twg_{secrets.token_urlsafe(32)}"
     expires = time.time() + settings.session_days * 86400
     async with Session.begin() as db:
-        db.add(Token(hash=_hash_token(token), user_id=user_id, kind=kind, expires_at=expires))
+        db.add(Token(hash=hash_token(token), user_id=user_id, kind=kind, expires_at=expires))
     return token
 
 
 async def revoke_token(token: str) -> None:
     async with Session.begin() as db:
-        await db.execute(delete(Token).where(Token.hash == _hash_token(token)))
+        await db.execute(delete(Token).where(Token.hash == hash_token(token)))
 
 
 async def user_for_token(token: str) -> User | None:
@@ -57,7 +57,7 @@ async def user_for_token(token: str) -> User | None:
         return await db.scalar(
             select(User)
             .join(Token, Token.user_id == User.id)
-            .where(Token.hash == _hash_token(token), Token.expires_at > time.time())
+            .where(Token.hash == hash_token(token), Token.expires_at > time.time())
         )
 
 

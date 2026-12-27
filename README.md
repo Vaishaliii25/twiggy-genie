@@ -76,7 +76,7 @@ Then ask: "Use Twiggy to find me something spicy under ₹300 that arrives in 30
 |---|---|
 | `search_restaurants` | Search open restaurants and dishes that fit the user's profile |
 | `get_menu` | Full menu, with blocked dishes marked |
-| `add_to_cart`, `update_cart_item`, `view_cart` | Manage the cart (one restaurant at a time) |
+| `add_to_cart`, `update_cart_item`, `view_cart` | Manage the cart (one restaurant at a time, unless it is shared with friends) |
 | `preview_order` | Check the cart and get a `confirmation_id` |
 | `place_order` | Place the order. Needs a valid `confirmation_id` |
 | `track_order`, `cancel_order`, `get_order_history` | Follow up on orders |
@@ -122,6 +122,20 @@ an order.
 This uses the browser's own speech features (`web/src/useVoice.ts`). In some browsers, such as Chrome,
 the audio is sent to the browser's maker to be turned into text. Where a browser can't do this, the
 microphone is hidden.
+
+## Group orders
+
+Choose "Order with friends" to get a link. Friends open it without an account, enter their diet and
+allergies, and add dishes from any open restaurant in the host's city.
+
+- Each restaurant gets its own order, with its own delivery time, status and cancel button. The host
+  reviews everything once, and either all the orders are placed or none are.
+- The ₹2,000 and budget checks use the total of all the orders. One cart can hold up to 5 restaurants.
+
+- A dish has to suit the friend who adds it and the host.
+- Only the host can order. If a friend changes the cart after a preview, the host has to review it again.
+- Everyone sees who added what, their share of the bill, and the order's status.
+- The link works for three hours, or until the host orders or stops sharing. Anyone with it can join.
 
 ## Tests and evals
 

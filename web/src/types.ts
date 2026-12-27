@@ -13,6 +13,7 @@ export interface Profile {
 
 export interface CartLine {
   dish_id: string
+  restaurant_id: string
   name: string
   unit_price: number
   quantity: number
@@ -26,7 +27,16 @@ export interface Cart {
   items: CartLine[]
   total: number
   eta_minutes: number | null
+  /** Filled only when a shared cart has several restaurants. */
+  outlets: Outlet[]
   warnings: string[]
+}
+
+export interface Outlet {
+  restaurant_id: string
+  restaurant_name: string
+  total: number
+  eta_minutes: number
 }
 
 export interface Preview {
@@ -54,6 +64,41 @@ export interface Order {
   eta_minutes: number
   can_cancel: boolean
   history: { status: Status; at: number }[]
+  also_placed: { order_id: string }[]
+}
+
+export interface Dish {
+  dish_id: string
+  name: string
+  price: number
+  spice_level: number
+  eta_minutes: number
+}
+
+export interface Group {
+  code: string
+  state: 'open' | 'ordered' | 'closed'
+  host: string
+  members: {
+    guest_id: string | null
+    name: string
+    dishes: { dish_id: string; name: string; restaurant_name: string; quantity: number }[]
+    total: number
+  }[]
+  total: number
+  orders: {
+    order_id: string
+    restaurant_name: string
+    status: Status
+    total: number
+    eta_minutes: number
+  }[]
+}
+
+export interface GroupMenu {
+  restaurants: { restaurant_id: string; name: string; cuisine: string; dishes: Dish[] }[]
+  hidden: number
+  nothing_matched: boolean
 }
 
 export interface Plan {
@@ -75,7 +120,7 @@ export interface Message {
   tools: ToolCall[]
   preview?: Preview
   plan?: Plan
-  orderId?: string
+  orderIds?: string[]
   failed?: boolean
 }
 

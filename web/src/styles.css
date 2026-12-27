@@ -571,6 +571,55 @@ legend {
   display: block;
 }
 
+.group {
+  display: grid;
+  gap: 10px;
+}
+.members {
+  display: grid;
+  gap: 10px;
+}
+.members li {
+  display: flex;
+  gap: 12px;
+}
+.friend {
+  min-height: 100dvh;
+}
+.friend main {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 20px calc(32px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 24px;
+}
+.friend section,
+.friend form {
+  display: grid;
+  gap: 16px;
+}
+.friend h2 {
+  font-size: clamp(1.4rem, 5vw, 2rem);
+}
+.outlet {
+  display: grid;
+  gap: 10px;
+}
+.outlet h4 {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.outlet .link {
+  justify-self: start;
+}
+.menu li {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
 dialog {
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);

@@ -228,7 +228,8 @@ async def place_order(
     """Place the previewed order. Call only after the user has said yes to that preview.
 
     Large orders, and orders over the user's budget, are refused the first time with a new
-    confirmation_id, which needs a second yes.
+    confirmation_id, which needs a second yes. A cart shared with friends can hold several
+    restaurants. Each becomes its own order, listed in also_placed.
     """
     return await _run(service.place_order(_user_id(), confirmation_id))
 

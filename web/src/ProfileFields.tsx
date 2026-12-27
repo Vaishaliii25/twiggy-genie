@@ -38,6 +38,27 @@ export function ProfileFields({ profile }: { profile?: Profile }) {
           autoComplete="street-address"
         />
       </label>
+      <FoodFields profile={profile} />
+      <label>
+        Usual budget per order (₹)
+        <input
+          name="budget"
+          type="number"
+          min={1}
+          inputMode="numeric"
+          defaultValue={profile?.budget ?? ''}
+          placeholder="Optional"
+        />
+        <small>Genie asks twice before going over it.</small>
+      </label>
+    </>
+  )
+}
+
+/** Diet and allergies. */
+export function FoodFields({ profile }: { profile?: Profile }) {
+  return (
+    <>
       <fieldset>
         <legend>Diet</legend>
         <div className="chips">
@@ -70,18 +91,6 @@ export function ProfileFields({ profile }: { profile?: Profile }) {
           ))}
         </div>
       </fieldset>
-      <label>
-        Usual budget per order (₹)
-        <input
-          name="budget"
-          type="number"
-          min={1}
-          inputMode="numeric"
-          defaultValue={profile?.budget ?? ''}
-          placeholder="Optional"
-        />
-        <small>Genie asks twice before going over it.</small>
-      </label>
     </>
   )
 }

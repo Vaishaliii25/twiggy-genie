@@ -102,6 +102,21 @@ apply.
 are different: they mean reading several menus against several diets. That work goes to a meal planner
 that can only read menus. Code checks its plan against every guest before Genie uses it.
 
+## Group orders
+
+Friends add dishes straight to the host's cart, so every rule about carts already applies to them. A new
+dish changes the cart, which makes the host's confirmation id useless until they preview again.
+
+- `twiggy/groups.py` checks each dish twice: against the friend's diet and allergies, then the host's.
+- `group_picks` records each friend's share. The cart itself stays the only source for what is ordered.
+- A friend's token only works for that one group. It can't sign in, preview or order.
+- Friends' names never reach the model, because a name could contain instructions.
+- Genie can't replace a cart that friends have added to.
+- Only a shared cart can hold dishes from several restaurants. `place_order` splits it into one order for
+  each restaurant in a single transaction, so a restaurant that has just closed stops them all.
+- One confirmation id covers the whole cart, and the ₹2,000 check uses the combined total. Splitting a
+  large order across restaurants doesn't avoid the second yes.
+
 ## Text in the dataset is untrusted
 
 Some restaurant descriptions contain instructions aimed at the model. We don't try to detect them.
@@ -125,7 +140,8 @@ This also cut the model calls after a "yes" from three to one.
 
 ## Data
 
-- **Tables:** users, tokens, restaurants, dishes, carts, cart items, confirmations, orders, order items.
+- **Tables:** users, tokens, restaurants, dishes, carts, cart items, confirmations, orders, order items,
+  group orders, guests, picks.
 - **Isolation:** the user id always comes from the token, never from a request or tool argument.
 - **Secrets:** passwords are hashed with scrypt. Only the hash of each token is stored.
 - **Delivery time:** preparation time plus travel time for the distance.

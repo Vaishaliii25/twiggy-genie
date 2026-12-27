@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, session, stream } from './api'
 import { Chat } from './Chat'
+import { FriendPage } from './FriendPage'
 import { Logo } from './Logo'
 import { Panel } from './Panel'
 import { ProfileDialog } from './ProfileDialog'
 import { SignIn } from './SignIn'
-import type { Cart, Order, Profile } from './types'
+import type { Cart, Group, Order, Profile } from './types'
 import { useChat } from './useChat'
 
+const groupInLink = () => new URLSearchParams(location.hash.slice(1)).get('group')
+
 export function App() {
+  const [code, setCode] = useState(groupInLink)
+  useEffect(() => {
+    const update = () => setCode(groupInLink())
+    addEventListener('hashchange', update)
+    return () => removeEventListener('hashchange', update)
+  }, [])
+  return code ? <FriendPage key={code} code={code} /> : <Main />
+}
+
+function Main() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [ready, setReady] = useState(!session.get())
   const [problem, setProblem] = useState('')
@@ -48,6 +61,7 @@ export function App() {
   return <Home key={profile.user_id} profile={profile} onProfile={setProfile} onSignOut={signOut} />
 }
 
+const GROUP_POLL_MS = 3000
 const FINISHED = ['DELIVERED', 'CANCELLED']
 
 interface HomeProps {
@@ -57,7 +71,14 @@ interface HomeProps {
 }
 
 function Home({ profile, onProfile, onSignOut }: HomeProps) {
-  const [cart, setCart] = useState<Cart | null>(null)
+  const [cart, showCart] = useState<Cart | null>(null)
+  const [group, setGroup] = useState<Group | null>(null)
+  // Counts cart changes made here, so a slower answer about the group can't undo them.
+  const changes = useRef(0)
+  const setCart = useCallback((next: Cart) => {
+    changes.current += 1
+    showCart(next)
+  }, [])
   const [orders, setOrders] = useState<Order[]>([])
   const [dialog, setDialog] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
@@ -73,23 +94,52 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
   )
   const refreshCart = useCallback(() => {
     api<Cart>('GET', '/cart').then(setCart).catch(() => {})
+  }, [setCart])
+  const refreshOrders = useCallback(() => {
+    api<{ orders: Order[] }>('GET', '/orders')
+      .then((history) => setOrders(history.orders))
+      .catch(() => {})
+  }, [])
+  const refreshGroup = useCallback(() => {
+    api<{ group: Group | null }>('GET', '/group')
+      .then((answer) => setGroup(answer.group))
+      .catch(() => {})
   }, [])
 
   const chat = useChat(profile.user_id, {
     onCart: setCart,
     onOrder: (order) => {
       keepOrder(order)
+      if (order.also_placed.length) refreshOrders()
       refreshCart()
+      refreshGroup()
     },
     onSignedOut: onSignOut,
   })
 
   useEffect(() => {
     refreshCart()
-    api<{ orders: Order[] }>('GET', '/orders')
-      .then((history) => setOrders(history.orders))
-      .catch(() => {})
-  }, [refreshCart])
+    refreshOrders()
+    refreshGroup()
+  }, [refreshCart, refreshOrders, refreshGroup])
+
+  // While friends can add dishes, keep their list and the cart up to date.
+  const sharing = group !== null
+  const { busy, dropPreview } = chat
+  useEffect(() => {
+    if (!sharing || busy) return
+    const timer = setInterval(async () => {
+      const before = changes.current
+      const answer = await api<{ group: Group | null; cart: Cart }>('GET', '/group').catch(() => null)
+      if (!answer || before !== changes.current) return
+      setGroup(answer.group)
+      if (JSON.stringify(answer.cart.items) !== JSON.stringify(cart?.items)) {
+        setCart(answer.cart)
+        dropPreview()
+      }
+    }, GROUP_POLL_MS)
+    return () => clearInterval(timer)
+  }, [sharing, busy, cart, setCart, dropPreview])
 
   // Follow every order that is still on its way.
   const live = orders
@@ -107,6 +157,13 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
   const changeCart = async (dishId: string, quantity: number) => {
     setCart(await api<Cart>('PUT', `/cart/items/${dishId}`, { quantity }))
     chat.dropPreview()
+  }
+  const share = async (open: boolean) => {
+    if (open) setGroup((await api<{ group: Group }>('POST', '/group')).group)
+    else {
+      await api('DELETE', '/group')
+      setGroup(null)
+    }
   }
   const cancel = async (id: string) => keepOrder(await api<Order>('POST', `/orders/${id}/cancel`))
 
@@ -132,10 +189,12 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
           {!panelOpen && count > 0 && <b className="count">{count}</b>}
         </button>
       </header>
-      <Chat chat={chat} profile={profile} orders={orders} onCancel={cancel} />
+      <Chat chat={chat} profile={profile} orders={orders} group={group} onCancel={cancel} />
       <Panel
         open={panelOpen}
         cart={cart}
+        group={group}
+        onShare={share}
         orders={orders}
         busy={chat.busy}
         onChange={changeCart}

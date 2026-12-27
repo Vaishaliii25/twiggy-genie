@@ -7,15 +7,26 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from . import auth, service
+from . import auth, groups, service
 from .catalog import Filters
 from .config import settings
 from .db import User
 from .errors import Refusal
 from .rules import Diet
-from .schemas import CartView, Menu, OrderHistory, OrderPreview, OrderView, Profile, SearchResult
+from .schemas import (
+    CartView,
+    GroupMenu,
+    GroupView,
+    HostGroup,
+    Menu,
+    OrderHistory,
+    OrderPreview,
+    OrderView,
+    Profile,
+    SearchResult,
+)
 
 router = APIRouter(prefix="/api")
 bearer = HTTPBearer(auto_error=False)
@@ -30,6 +41,14 @@ async def current_user(credentials: Credentials) -> User:
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def friend_token(credentials: Credentials) -> str:
+    """A friend's token only works for their group order, never as a sign-in."""
+    return credentials.credentials if credentials else ""
+
+
+FriendToken = Annotated[str, Depends(friend_token)]
 
 
 class ProfileFields(BaseModel):
@@ -68,6 +87,14 @@ class AddItem(BaseModel):
 
 class SetQuantity(BaseModel):
     quantity: int = Field(ge=0, le=20)
+
+
+class JoinGroup(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=30)
+    diet: Diet
+    allergens: list[str] = Field(default_factory=list, max_length=20)
 
 
 class PlaceOrder(BaseModel):
@@ -207,3 +234,46 @@ async def order_events(user: CurrentUser, order_id: str) -> StreamingResponse:
 @router.post("/orders/{order_id}/cancel")
 async def cancel(user: CurrentUser, order_id: str) -> OrderView:
     return await service.cancel_order(user.id, order_id)
+
+
+@router.get("/group")
+async def my_group(user: CurrentUser) -> HostGroup:
+    """The open group order and the shared cart."""
+    return await groups.for_host(user.id)
+
+
+@router.post("/group")
+async def share_cart(user: CurrentUser) -> HostGroup:
+    return await groups.share(user.id)
+
+
+@router.delete("/group", status_code=204)
+async def stop_sharing(user: CurrentUser) -> None:
+    await groups.stop(user.id)
+
+
+@router.get("/groups/{code}")
+async def group(code: str) -> GroupView:
+    return await groups.for_friends(code)
+
+
+@router.post("/groups/{code}/guests", status_code=201)
+async def join_group(code: str, body: JoinGroup) -> dict[str, str]:
+    return await groups.join(code, body.name, body.diet, body.allergens)
+
+
+@router.get("/groups/{code}/menu")
+async def group_menu(
+    code: str,
+    token: FriendToken,
+    query: Annotated[str, Query(max_length=200)] = "",
+    restaurant_id: str = "",
+) -> GroupMenu:
+    return await groups.menu(code, token, query, restaurant_id)
+
+
+@router.put("/groups/{code}/dishes/{dish_id}")
+async def set_group_dish(
+    code: str, dish_id: str, token: FriendToken, body: SetQuantity
+) -> GroupView:
+    return await groups.set_dish(code, token, dish_id, body.quantity)

@@ -139,7 +139,7 @@ function applyEvent(m: Message, event: ChatEvent): Partial<Message> {
     case 'preview':
       return { preview: event.data }
     case 'order':
-      return { orderId: event.data.order_id }
+      return { orderIds: [event.data, ...event.data.also_placed].map((o) => o.order_id) }
     case 'error':
       return { failed: true, text: event.message }
     default:
@@ -162,6 +162,8 @@ function summary(name: string, result: any): string | undefined {
     case 'meal_planner':
       return `${result.dishes.length} dishes from ${result.restaurant_name}, ₹${result.total}`
     case 'place_order':
-      return `₹${result.total} from ${result.restaurant_name}`
+      return [result, ...result.also_placed]
+        .map((o) => `₹${o.total} from ${o.restaurant_name}`)
+        .join(', ')
   }
 }
