@@ -360,4 +360,10 @@ async def test_a_chat_can_be_reloaded(talk, http):
 async def test_openrouter_timeout_is_in_milliseconds(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     model = agent.chat_model.__wrapped__("openrouter:google/gemini-3.8-flash")
-    assert model.request_timeout == 60_000
+    assert model.request_timeout == 60_000 and model.temperature == 0
+
+
+async def test_claude_gets_no_temperature(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    model = agent.chat_model.__wrapped__("openrouter:anthropic/claude-haiku-5.5")
+    assert model.temperature is None

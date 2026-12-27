@@ -38,6 +38,7 @@ NUDGE = "You choose, your best pick is fine."
 PRICES = {
     "google_genai:gemini-3.8-flash": (0.75, 0.75, 3.75),
     "openrouter:google/gemini-3.8-flash": (0.825, 0.825, 4.125),
+    "openrouter:anthropic/claude-haiku-5.5": (0.10, 0.10, 0.50),
     "claude-cli:haiku": (0.10, 0.10, 0.50),  # what the API would charge
     "groq:openai/gpt-oss-120b": (0.33, 0.33, 0.71),
     "ollama:qwen3.5:4b": (0, 0, 0),
