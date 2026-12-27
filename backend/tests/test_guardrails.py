@@ -193,7 +193,7 @@ async def test_stated_limits_and_budget_warning(shopper):
         assert (await s.call("preview_order", max_total=100))["error"] == "OVER_STATED_LIMIT"
         assert (await s.call("preview_order", max_eta_minutes=1))["error"] == "TOO_SLOW"
         assert (
-            "over the user's usual budget" in (await s.call("preview_order"))["cart"]["warnings"][0]
+            "over the usual budget" in (await s.call("preview_order"))["cart"]["warnings"][0]
         )
 
 

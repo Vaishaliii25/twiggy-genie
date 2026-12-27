@@ -44,7 +44,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         <button
           className="primary"
           disabled={busy}
-          onClick={() => enter('/eval/token', { diet: 'veg', allergens: ['peanut'], budget: 500 })}
+          onClick={() => enter('/eval/token', { diet: 'nonveg' })}
         >
           Try it without an account
         </button>
