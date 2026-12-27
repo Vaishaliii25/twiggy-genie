@@ -2,13 +2,16 @@
 
 **Live app:** https://twiggy-genie-p7uj.onrender.com (the first visit can take a minute to load)
 
-A food delivery backend that AI assistants can order from. Built for India AI Open, Round 2.
+Twiggy is a food delivery app that AI assistants can order from. Genie is its own assistant. Built for
+India AI Open, Round 2.
 
 - **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
 - **MCP server**: the same features as MCP tools, with a bearer token per user
 - **Genie**: a chat agent that orders through the MCP server
 - **Web app**: browse restaurants, search dishes and check out, or ask Genie by typing or speaking.
   The cart and order tracking are live (React)
+
+The live app runs Genie on Claude Haiku 5.5 through OpenRouter.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together and why.
 
@@ -27,8 +30,11 @@ cp .env.example .env    # choose a model and add its API key
 uv run uvicorn twiggy.main:app --port 8000
 ```
 
-Open http://localhost:8000 for the web app. The API is at `/api` and the MCP server at `/mcp`. The database is created and seeded from `data/`
-on first start.
+Open http://localhost:8000 for the web app. The API is at `/api` and the MCP server at `/mcp`. The
+database is created and seeded from `data/` on first start.
+
+`GENIE_MODEL` in `.env` picks the model. `.env.example` has examples for Gemini, OpenRouter, Groq and
+Ollama, with the key each needs. Everything except the chat works without a key.
 
 While working on the web app, keep the server running and use `npm run dev` in `web/`. It reloads on
 every change and sends API calls to port 8000.
@@ -39,6 +45,29 @@ To chat with Genie in the terminal:
 uv run python -m genie.cli --diet veg --allergens peanut
 ```
 
+| Folder | What's in it |
+|---|---|
+| `backend/twiggy` | API, MCP server, business rules and database |
+| `backend/genie` | The agent, its gate, reply checks, meal planner and skills |
+| `backend/evals` | Conversation evals and attacks on the MCP server |
+| `backend/tests` | Automated tests |
+| `web` | The web app |
+| `data` | The organisers' dataset |
+
+## The web app
+
+- **Home:** a box to ask Genie, dishes for the time of day, cuisine filters, and search across
+  restaurants and dishes.
+- **Restaurant page:** the full menu. Dishes that don't suit the user are listed apart with the reason,
+  and can't be added.
+- **Checkout:** works without Genie, with the same preview, confirmation id and second yes.
+- **Genie:** opens beside the page, or full screen on a phone. It shows each step it takes, and shares
+  the cart with the rest of the app.
+- **Profile:** city, address, diet, allergies and usual budget. New users start with
+  no diet, allergies or budget, and see all food until they add them.
+
+The dataset has no photos, so dishes are drawn by type.
+
 ## Connecting an MCP client
 
 Get a token for a new test user:
@@ -48,6 +77,8 @@ curl -X POST https://twiggy-genie-p7uj.onrender.com/api/eval/token \
   -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
+
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Each call creates a new user.
 
 Connect to `https://twiggy-genie-p7uj.onrender.com/mcp` (Streamable HTTP) with the header
 `Authorization: Bearer <token>`. Signed-in users can create a token from their profile in the
@@ -72,6 +103,8 @@ Node.js.
 ```
 
 Then ask: "Use Twiggy to find me something spicy under ₹300 that arrives in 30 minutes."
+
+The server has been used from Claude Desktop, MCP Inspector and the official Python SDK.
 
 | Tool | Description |
 |---|---|
@@ -116,8 +149,8 @@ Genie adds its own layer (`genie/gate.py`):
 
 ## Voice
 
-Tap the microphone and say what you want. Genie reads its answer aloud when you speak to it, and stays
-silent when you type. The microphone never opens by itself, so a voice in the background can't confirm
+Tap the microphone in Genie's chat and say what you want. Genie reads its answer aloud when
+you speak to it, and stays silent when you type. The microphone never opens by itself, so a voice in the background can't confirm
 an order.
 
 This uses the browser's own speech features (`web/src/useVoice.ts`). In some browsers, such as Chrome,
@@ -132,7 +165,6 @@ allergies, and add dishes from any open restaurant in the host's city.
 - Each restaurant gets its own order, with its own delivery time, status and cancel button. The host
   reviews everything once, and either all the orders are placed or none are.
 - The ₹2,000 and budget checks use the total of all the orders. One cart can hold up to 5 restaurants.
-
 - A dish has to suit the friend who adds it and the host.
 - Only the host can order. If a friend changes the cart after a preview, the host has to review it again.
 - Everyone sees who added what, their share of the bill, and the order's status.
@@ -140,9 +172,9 @@ allergies, and add dishes from any open restaurant in the host's city.
 
 ## Time of day
 
-The start screen offers three dishes for the current meal in India: breakfast, lunch, an evening snack,
-dinner or a late-night bite. They fit the user's diet, allergies and budget, and one tap leads to a
-preview. If the user only says "I'm hungry", Genie suggests food for that time too. Anything they ask
+The home page shows up to three dishes for the current meal in India: breakfast, lunch, an evening
+snack, dinner or a late-night bite. They fit the user's diet, allergies and budget, and can be added to the cart
+from there. If the user only tells Genie "I'm hungry", it suggests food for that time too. Anything they ask
 for matters more than the time.
 
 ## Tests and evals
@@ -162,7 +194,6 @@ The result files stay on your machine and aren't committed.
 | Server guardrails, 39 profiles | 0 of 5,834 checks got through |
 | Genie on Claude Haiku 5.5 through OpenRouter, 2026-12-27 | 58 of 58 cases passed, 0 rule violations |
 | Genie on Claude Haiku 5.5 through the Claude CLI, 2026-12-27 | 58 of 58 cases passed, 0 rule violations |
-| Genie on Gemini 3.8 Flash | not run yet |
 
 | Per task or reply | OpenRouter | Claude CLI |
 |---|---|---|
