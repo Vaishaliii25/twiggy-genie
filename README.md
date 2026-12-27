@@ -154,6 +154,7 @@ uv run python -m evals.run --note "what changed"    # 58 conversations with the 
 
 `evals.run` covers the 40 sample intents and 18 longer conversations. It reports task success, rule
 violations, tool calls, latency and cost, and writes `evals/results/report.html`.
+The result files stay on your machine and aren't committed.
 
 | Suite | Result |
 |---|---|
