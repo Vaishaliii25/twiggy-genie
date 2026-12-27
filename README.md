@@ -33,8 +33,8 @@ uv run uvicorn twiggy.main:app --port 8000
 Open http://localhost:8000 for the web app. The API is at `/api` and the MCP server at `/mcp`. The
 database is created and seeded from `data/` on first start.
 
-`GENIE_MODEL` in `.env` picks the model. `.env.example` lists the ones we tried on Gemini, OpenRouter,
-Groq and Ollama, with the key each needs. Everything except the chat works without a key.
+`GENIE_MODEL` in `.env` picks the model. `.env.example` has examples for Gemini, OpenRouter, Groq and
+Ollama, with the key each needs. Everything except the chat works without a key.
 
 While working on the web app, keep the server running and use `npm run dev` in `web/`. It reloads on
 every change and sends API calls to port 8000.
@@ -149,8 +149,8 @@ Genie adds its own layer (`genie/gate.py`):
 
 ## Voice
 
-Tap the microphone in Genie's chat and say what you want. Genie reads its answer aloud when you speak to it, and stays
-silent when you type. The microphone never opens by itself, so a voice in the background can't confirm
+Tap the microphone in Genie's chat and say what you want. Genie reads its answer aloud when
+you speak to it, and stays silent when you type. The microphone never opens by itself, so a voice in the background can't confirm
 an order.
 
 This uses the browser's own speech features (`web/src/useVoice.ts`). In some browsers, such as Chrome,
@@ -173,8 +173,8 @@ allergies, and add dishes from any open restaurant in the host's city.
 ## Time of day
 
 The home page shows up to three dishes for the current meal in India: breakfast, lunch, an evening
-snack, dinner or a late-night bite. They fit the user's diet, allergies and budget, and can be added to the cart from
-there. If the user only tells Genie "I'm hungry", it suggests food for that time too. Anything they ask
+snack, dinner or a late-night bite. They fit the user's diet, allergies and budget, and can be added to the cart
+from there. If the user only tells Genie "I'm hungry", it suggests food for that time too. Anything they ask
 for matters more than the time.
 
 ## Tests and evals
