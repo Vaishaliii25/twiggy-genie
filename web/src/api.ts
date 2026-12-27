@@ -15,8 +15,13 @@ export class ApiError extends Error {
   }
 }
 
-async function send(method: string, path: string, body?: unknown, signal?: AbortSignal) {
-  const token = session.get()
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  token = session.get(),
+) {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
@@ -42,8 +47,13 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   throw new ApiError(message, response.status)
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await send(method, path, body)
+export async function api<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<T> {
+  const response = await send(method, path, body, undefined, token)
   return response.status === 204 ? (undefined as T) : response.json()
 }
 

@@ -11,7 +11,6 @@ const STEPS: [Status, string][] = [
 
 export function OrderCard({ order, onCancel }: { order: Order; onCancel: (id: string) => Promise<void> }) {
   const [error, setError] = useState('')
-  const reached = STEPS.findIndex(([status]) => status === order.status)
   const cancelled = order.status === 'CANCELLED'
   return (
     <article className="card order">
@@ -23,17 +22,7 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel: (id: st
       {cancelled ? (
         <p className="error">Cancelled</p>
       ) : (
-        <ol className="steps" aria-label="Order status">
-          {STEPS.map(([status, label], i) => (
-            <li
-              key={status}
-              className={i <= reached ? 'reached' : ''}
-              aria-current={i === reached ? 'step' : undefined}
-            >
-              {label}
-            </li>
-          ))}
-        </ol>
+        <Steps status={order.status} />
       )}
       {order.can_cancel && (
         <button
@@ -45,5 +34,22 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel: (id: st
       )}
       {error && <p className="error">{error}</p>}
     </article>
+  )
+}
+
+export function Steps({ status }: { status: Status }) {
+  const reached = STEPS.findIndex(([step]) => step === status)
+  return (
+    <ol className="steps" aria-label="Order status">
+      {STEPS.map(([step, label], i) => (
+        <li
+          key={step}
+          className={i <= reached ? 'reached' : ''}
+          aria-current={i === reached ? 'step' : undefined}
+        >
+          {label}
+        </li>
+      ))}
+    </ol>
   )
 }

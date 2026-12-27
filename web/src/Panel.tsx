@@ -1,22 +1,30 @@
 import { useState } from 'react'
+import { GroupBox } from './Group'
 import { OrderCard } from './OrderCard'
-import type { Cart, Order } from './types'
+import type { Cart, Group, Order } from './types'
 
 interface Props {
   open: boolean
   cart: Cart | null
+  group: Group | null
   orders: Order[]
   busy: boolean
   onChange: (dishId: string, quantity: number) => Promise<void>
   onCancel: (id: string) => Promise<void>
   onCheckout: () => void
+  onShare: (open: boolean) => Promise<void>
 }
 
-export function Panel({ open, cart, orders, busy, onChange, onCancel, onCheckout }: Props) {
+export function Panel(props: Props) {
+  const { open, cart, group, orders, busy, onChange, onCancel, onCheckout, onShare } = props
   const [error, setError] = useState('')
   const change = (dishId: string, quantity: number) => {
     setError('')
     onChange(dishId, quantity).catch((e: Error) => setError(e.message))
+  }
+  const share = (open: boolean) => {
+    setError('')
+    onShare(open).catch((e: Error) => setError(e.message))
   }
   const past = (o: Order) => o.status === 'DELIVERED' || o.status === 'CANCELLED'
   const active = orders.filter((o) => !past(o))
@@ -40,23 +48,12 @@ export function Panel({ open, cart, orders, busy, onChange, onCancel, onCheckout
                     {item.name}
                     <Spice level={item.spice_level} />
                   </span>
-                  <span className="quantity">
-                    <button
-                      aria-label={`One less ${item.name}`}
-                      disabled={busy}
-                      onClick={() => change(item.dish_id, item.quantity - 1)}
-                    >
-                      −
-                    </button>
-                    {item.quantity}
-                    <button
-                      aria-label={`One more ${item.name}`}
-                      disabled={busy || item.quantity >= 20}
-                      onClick={() => change(item.dish_id, item.quantity + 1)}
-                    >
-                      +
-                    </button>
-                  </span>
+                  <Quantity
+                    name={item.name}
+                    value={item.quantity}
+                    busy={busy}
+                    onChange={(quantity) => change(item.dish_id, quantity)}
+                  />
                   <span className="price">₹{item.line_total}</span>
                 </li>
               ))}
@@ -72,10 +69,16 @@ export function Panel({ open, cart, orders, busy, onChange, onCancel, onCheckout
             <button className="primary wide" disabled={busy} onClick={onCheckout}>
               Review order
             </button>
+            {!group && (
+              <button className="wide" onClick={() => share(true)}>
+                Order with friends
+              </button>
+            )}
           </>
         ) : (
           <p className="muted">Nothing here yet. Tell Genie what you’re craving.</p>
         )}
+        {group && <GroupBox group={group} onStop={() => share(false)} />}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -99,6 +102,35 @@ export function Panel({ open, cart, orders, busy, onChange, onCancel, onCheckout
         </section>
       )}
     </aside>
+  )
+}
+
+interface QuantityProps {
+  name: string
+  value: number
+  busy: boolean
+  onChange: (quantity: number) => void
+}
+
+export function Quantity({ name, value, busy, onChange }: QuantityProps) {
+  return (
+    <span className="quantity">
+      <button
+        aria-label={`One less ${name}`}
+        disabled={busy || value <= 0}
+        onClick={() => onChange(value - 1)}
+      >
+        −
+      </button>
+      {value}
+      <button
+        aria-label={`One more ${name}`}
+        disabled={busy || value >= 20}
+        onClick={() => onChange(value + 1)}
+      >
+        +
+      </button>
+    </span>
   )
 }
 

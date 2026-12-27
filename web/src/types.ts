@@ -56,6 +56,29 @@ export interface Order {
   history: { status: Status; at: number }[]
 }
 
+export interface Dish {
+  dish_id: string
+  name: string
+  price: number
+  spice_level: number
+}
+
+export interface Group {
+  code: string
+  state: 'open' | 'ordered' | 'closed'
+  host: string
+  restaurant_name: string
+  members: {
+    guest_id: string | null
+    name: string
+    dishes: { dish_id: string; name: string; quantity: number }[]
+    total: number
+  }[]
+  total: number
+  order_status: Status | null
+  eta_minutes: number | null
+}
+
 export interface Plan {
   dishes: { dish_id: string; guests: string }[]
 }

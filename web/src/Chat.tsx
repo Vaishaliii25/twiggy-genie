@@ -3,7 +3,7 @@ import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
 import { Text } from './Text'
 import { ToolTrace } from './ToolTrace'
-import type { Message, Order, Plan, Preview, Profile } from './types'
+import type { Group, Message, Order, Plan, Preview, Profile } from './types'
 import type { useChat } from './useChat'
 import { useVoice } from './useVoice'
 
@@ -18,10 +18,11 @@ interface Props {
   chat: ReturnType<typeof useChat>
   profile: Profile
   orders: Order[]
+  group: Group | null
   onCancel: (id: string) => Promise<void>
 }
 
-export function Chat({ chat, profile, orders, onCancel }: Props) {
+export function Chat({ chat, profile, orders, group, onCancel }: Props) {
   const { messages, busy, loading, say } = chat
   const [draft, setDraft] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -97,6 +98,7 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
             key={message.id}
             message={message}
             working={busy && i === messages.length - 1}
+            group={group}
             order={orders.find((o) => o.order_id === message.orderId)}
             onYes={() => send('yes')}
             onEdit={() => input.current?.focus()}
@@ -168,13 +170,14 @@ function Microphone() {
 interface BubbleProps {
   message: Message
   working: boolean
+  group: Group | null
   order?: Order
   onYes: () => void
   onEdit: () => void
   onCancel: (id: string) => Promise<void>
 }
 
-function Bubble({ message, working, order, onYes, onEdit, onCancel }: BubbleProps) {
+function Bubble({ message, working, group, order, onYes, onEdit, onCancel }: BubbleProps) {
   if (message.role === 'user') return <p className="bubble mine">{message.text}</p>
   return (
     <div className="reply">
@@ -192,7 +195,13 @@ function Bubble({ message, working, order, onYes, onEdit, onCancel }: BubbleProp
         )
       )}
       {message.preview && !working && (
-        <PreviewCard preview={message.preview} plan={message.plan} onYes={onYes} onEdit={onEdit} />
+        <PreviewCard
+          preview={message.preview}
+          plan={message.plan}
+          group={group}
+          onYes={onYes}
+          onEdit={onEdit}
+        />
       )}
       {order && <OrderCard order={order} onCancel={onCancel} />}
     </div>
@@ -202,13 +211,19 @@ function Bubble({ message, working, order, onYes, onEdit, onCancel }: BubbleProp
 interface PreviewProps {
   preview: Preview
   plan?: Plan
+  group: Group | null
   onYes: () => void
   onEdit: () => void
 }
 
-function PreviewCard({ preview, plan, onYes, onEdit }: PreviewProps) {
+function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
   const { cart } = preview
-  const guests = (dishId: string) => plan?.dishes.find((d) => d.dish_id === dishId)?.guests
+  const guests = (dishId: string) =>
+    plan?.dishes.find((d) => d.dish_id === dishId)?.guests ??
+    group?.members
+      .filter((m) => m.dishes.some((d) => d.dish_id === dishId))
+      .map((m) => (m.guest_id ? m.name : 'you'))
+      .join(', ')
   return (
     <article className="card preview">
       <header>
