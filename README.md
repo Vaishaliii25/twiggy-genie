@@ -178,11 +178,13 @@ API key is needed. It is only for evals: the app can't use it.
 ## Deployment
 
 `render.yaml` describes the app and a Postgres database on [Render](https://render.com), both on the
-free plan. In Render, choose New > Blueprint, connect this repo and enter `GROQ_API_KEY` when asked.
+free plan. In Render, choose New > Blueprint, connect this repo and enter `OPENROUTER_API_KEY`
+when asked.
 
 - The free service sleeps after 15 minutes without traffic. The next request takes about a minute.
 - Render deletes free databases after 30 days.
-- To use another model, change `GENIE_MODEL` in `render.yaml` and add its key in the Render dashboard.
+- To use another model, first add its key in the Render dashboard, then change `GENIE_MODEL` in
+  `render.yaml`.
 
 To attack the deployed MCP server: `uv run python -m evals.guardrails --url https://<your-app>`
 
