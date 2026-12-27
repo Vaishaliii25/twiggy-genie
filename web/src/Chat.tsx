@@ -5,6 +5,7 @@ import { Text } from './Text'
 import { ToolTrace } from './ToolTrace'
 import type { Message, Order, Plan, Preview, Profile } from './types'
 import type { useChat } from './useChat'
+import { useVoice } from './useVoice'
 
 const STARTERS = [
   'Spicy, under ₹300, in 30 minutes',
@@ -27,14 +28,31 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
   const log = useRef<HTMLDivElement>(null)
   // Follow new text only while the user is already at the bottom.
   const pinned = useRef(true)
+  const voice = useVoice()
+  // Genie answers aloud only when it was spoken to.
+  const [spokenTo, setSpokenTo] = useState(false)
 
   useEffect(() => {
     if (pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight })
   }, [messages, orders])
 
-  const send = (text: string) => {
+  const { speak, quiet } = voice
+  const latest = messages.at(-1)
+  useEffect(() => {
+    if (busy || !spokenTo || latest?.role !== 'genie') return
+    setSpokenTo(false)
+    speak(latest.text)
+  }, [busy, spokenTo, latest, speak])
+
+  useEffect(() => {
+    if (!messages.length) quiet()
+  }, [messages.length, quiet])
+
+  const send = (text: string, aloud = false) => {
     if (!text.trim() || busy || loading) return
     pinned.current = true
+    quiet()
+    setSpokenTo(aloud)
     say(text.trim())
     setDraft('')
   }
@@ -86,6 +104,17 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
           />
         ))}
       </div>
+      {(voice.speaking || voice.problem) && (
+        <div className="voice-note" role="status">
+          {voice.speaking ? (
+            <button className="link" onClick={quiet}>
+              Stop reading aloud
+            </button>
+          ) : (
+            voice.problem
+          )}
+        </div>
+      )}
       <form className="composer" onSubmit={submit}>
         <textarea
           ref={input}
@@ -94,14 +123,45 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Describe what you’re craving"
+          readOnly={voice.listening}
+          placeholder={voice.listening ? 'Listening…' : 'Describe what you’re craving'}
           aria-label="Message Genie"
         />
-        <button className="primary" disabled={busy || loading || !draft.trim()}>
-          Send
-        </button>
+        {voice.supported && (voice.listening || !draft) ? (
+          <button
+            type="button"
+            className={voice.listening ? 'primary mic listening' : 'primary mic'}
+            disabled={busy || loading}
+            aria-label={voice.listening ? 'Stop listening' : 'Speak to Genie'}
+            title={voice.listening ? 'Stop listening' : 'Speak to Genie'}
+            onClick={() =>
+              voice.listening ? voice.stop() : voice.listen(setDraft, (text) => send(text, true))
+            }
+          >
+            <Microphone />
+          </button>
+        ) : (
+          <button className="primary" disabled={busy || loading || !draft.trim()}>
+            Send
+          </button>
+        )}
       </form>
     </main>
+  )
+}
+
+function Microphone() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor" />
+      <path
+        d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
   )
 }
 
