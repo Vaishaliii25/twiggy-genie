@@ -14,6 +14,7 @@ from .config import settings
 from .db import Cart, CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Session, User
 from .errors import Refusal
 from .geo import travel_minutes
+from .picks import friends_dishes, host_changed, ordered
 from .rules import canonical_allergens
 from .schemas import (
     CartLine,
@@ -38,7 +39,7 @@ def profile_view(user: User) -> Profile:
     return Profile(user_id=user.id, **{f: getattr(user, f) for f in fields})
 
 
-def _diner(
+def diner_for(
     user: User, cart: Cart | None = None, avoid: list[str] | None = None, diet: str | None = None
 ) -> Diner:
     """Combine the profile with extra limits. Extra limits can only make it stricter."""
@@ -55,7 +56,7 @@ async def _user(db: AsyncSession, user_id: str) -> User:
     return await db.get_one(User, user_id)
 
 
-async def _locked_cart(db: AsyncSession, user_id: str) -> Cart:
+async def locked_cart(db: AsyncSession, user_id: str) -> Cart:
     return await db.get_one(Cart, user_id, with_for_update=True)
 
 
@@ -80,6 +81,8 @@ async def _cart_view(db: AsyncSession, user: User, cart: Cart) -> CartView:
         warnings.append(
             f"₹{total} is ₹{total - user.budget} over the user's usual budget of ₹{user.budget}."
         )
+    if added := await friends_dishes(db, user.id):
+        warnings.append(f"Friends added {added} of these dishes through the group link.")
     return CartView(
         restaurant_id=restaurant.id,
         restaurant_name=restaurant.name,
@@ -106,7 +109,7 @@ async def _reset_cart(db: AsyncSession, cart: Cart) -> None:
     cart.restaurant_id, cart.diet, cart.avoid_allergens = None, None, []
 
 
-def _check_restaurant(restaurant: Restaurant, user: User) -> None:
+def check_restaurant(restaurant: Restaurant, user: User) -> None:
     if restaurant.city != user.city:
         raise Refusal(
             "OUT_OF_DELIVERY_AREA",
@@ -116,7 +119,7 @@ def _check_restaurant(restaurant: Restaurant, user: User) -> None:
         raise Refusal("RESTAURANT_CLOSED", f"{restaurant.name} is closed and can't take orders.")
 
 
-def _check_dish(dish: Dish, diner: Diner) -> None:
+def check_dish(dish: Dish, diner: Diner) -> None:
     if reason := blocked_reason(dish, diner):
         raise Refusal(
             "ALLERGEN_BLOCKED" if "contains" in reason else "DIET_BLOCKED",
@@ -136,7 +139,7 @@ async def search(
 ) -> SearchResult:
     async with Session() as db:
         user = await _user(db, user_id)
-    return catalog.search(filters, _diner(user, None, avoid_allergens, diet))
+    return catalog.search(filters, diner_for(user, None, avoid_allergens, diet))
 
 
 async def get_menu(
@@ -147,11 +150,11 @@ async def get_menu(
 ) -> Menu:
     async with Session() as db:
         user = await _user(db, user_id)
-    diner = _diner(user, None, avoid_allergens, diet)
+    diner = diner_for(user, None, avoid_allergens, diet)
     restaurant = catalog.restaurant(restaurant_id)
     unavailable = None
     try:
-        _check_restaurant(restaurant, user)
+        check_restaurant(restaurant, user)
     except Refusal as refusal:
         unavailable = refusal.message
     dishes = []
@@ -178,19 +181,25 @@ async def add_to_cart(
 ) -> CartView:
     dish_id = catalog.dish(dish_id).id
     async with Session.begin() as db:
-        user, cart = await _user(db, user_id), await _locked_cart(db, user_id)
+        user, cart = await _user(db, user_id), await locked_cart(db, user_id)
         dish = await db.get_one(Dish, dish_id)
         restaurant = await db.get_one(Restaurant, dish.restaurant_id)
         if restaurant_id and restaurant_id.strip().upper() != restaurant.id:
             raise Refusal(
                 "WRONG_RESTAURANT", f"{dish.name} ({dish.id}) is sold by {restaurant.id}."
             )
-        _check_restaurant(restaurant, user)
+        check_restaurant(restaurant, user)
+        if replace_cart and await friends_dishes(db, user_id):
+            raise Refusal(
+                "FRIENDS_ADDED_DISHES",
+                "Friends have added dishes to this cart, so it can't be replaced. Retry without "
+                "replace_cart. To start over, the user has to stop the group order in the app.",
+            )
         if replace_cart:  # keeps the limits stated for this order
             await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
             cart.restaurant_id = None
-        diner = _diner(user, cart, avoid_allergens, diet)
-        _check_dish(dish, diner)
+        diner = diner_for(user, cart, avoid_allergens, diet)
+        check_dish(dish, diner)
         if cart.restaurant_id and cart.restaurant_id != restaurant.id:
             raise Refusal(
                 "DIFFERENT_RESTAURANT",
@@ -201,7 +210,7 @@ async def add_to_cart(
         item = await db.scalar(
             select(CartItem).where(CartItem.user_id == user_id, CartItem.dish_id == dish.id)
         )
-        _check_quantity((item.quantity if item else 0) + quantity)
+        check_quantity((item.quantity if item else 0) + quantity)
         if item:
             item.quantity += quantity
         else:
@@ -215,7 +224,7 @@ async def add_to_cart(
         return await _cart_view(db, user, cart)
 
 
-def _check_quantity(quantity: int) -> None:
+def check_quantity(quantity: int) -> None:
     if not 1 <= quantity <= MAX_QUANTITY:
         raise Refusal(
             "BAD_QUANTITY", f"Quantity per dish must be between 1 and {MAX_QUANTITY}.", 422
@@ -225,7 +234,7 @@ def _check_quantity(quantity: int) -> None:
 async def update_cart_item(user_id: str, dish_id: str, quantity: int) -> CartView:
     dish_id = catalog.dish(dish_id).id
     async with Session.begin() as db:
-        user, cart = await _user(db, user_id), await _locked_cart(db, user_id)
+        user, cart = await _user(db, user_id), await locked_cart(db, user_id)
         item = await db.scalar(
             select(CartItem).where(CartItem.user_id == user_id, CartItem.dish_id == dish_id)
         )
@@ -234,8 +243,9 @@ async def update_cart_item(user_id: str, dish_id: str, quantity: int) -> CartVie
         if quantity == 0:
             await db.delete(item)
         else:
-            _check_quantity(quantity)
+            check_quantity(quantity)
             item.quantity = quantity
+        await host_changed(db, user_id, dish_id, quantity)
         await db.flush()
         if not await _items(db, user_id):
             await _reset_cart(db, cart)
@@ -252,9 +262,9 @@ async def _recheck(db: AsyncSession, user: User, cart: Cart, diner: Diner):
     items = await _items(db, user.id)
     if not items:
         raise Refusal("CART_EMPTY", "The cart is empty. Add a dish first.")
-    _check_restaurant(await db.get_one(Restaurant, cart.restaurant_id), user)
+    check_restaurant(await db.get_one(Restaurant, cart.restaurant_id), user)
     for _, dish in items:
-        _check_dish(dish, diner)
+        check_dish(dish, diner)
     return items
 
 
@@ -305,8 +315,8 @@ async def preview_order(
     diet: str | None = None,
 ) -> OrderPreview:
     async with Session.begin() as db:
-        user, cart = await _user(db, user_id), await _locked_cart(db, user_id)
-        items = await _recheck(db, user, cart, _diner(user, cart, avoid_allergens, diet))
+        user, cart = await _user(db, user_id), await locked_cart(db, user_id)
+        items = await _recheck(db, user, cart, diner_for(user, cart, avoid_allergens, diet))
         view = await _cart_view(db, user, cart)
         if max_total is not None and view.total > max_total:
             raise Refusal(
@@ -337,7 +347,7 @@ async def preview_order(
 
 async def place_order(user_id: str, confirmation_id: str) -> OrderView:
     async with Session.begin() as db:
-        user, cart = await _user(db, user_id), await _locked_cart(db, user_id)
+        user, cart = await _user(db, user_id), await locked_cart(db, user_id)
         confirmation = await db.get(Confirmation, confirmation_id.strip())
         if confirmation is None or confirmation.user_id != user_id:
             raise Refusal(
@@ -353,7 +363,7 @@ async def place_order(user_id: str, confirmation_id: str) -> OrderView:
                 "CONFIRMATION_EXPIRED", "The preview has expired. Call preview_order again."
             )
 
-        items = await _recheck(db, user, cart, _diner(user, cart))
+        items = await _recheck(db, user, cart, diner_for(user, cart))
         if _fingerprint(items, user) != confirmation.fingerprint:
             raise Refusal(
                 "CART_CHANGED",
@@ -396,15 +406,16 @@ async def place_order(user_id: str, confirmation_id: str) -> OrderView:
                         quantity=item.quantity,
                     )
                 )
+            await ordered(db, order)
             await _reset_cart(db, cart)
             await db.flush()
-            placed = (await _order_views(db, [order]))[0]
+            placed = (await order_views(db, [order]))[0]
     if refusal:
         raise refusal
     return placed
 
 
-async def _order_views(db: AsyncSession, orders: list[Order]) -> list[OrderView]:
+async def order_views(db: AsyncSession, orders: list[Order]) -> list[OrderView]:
     now = time.time()
     lines: dict[str, list[CartLine]] = {o.id: [] for o in orders}
     rows = await db.scalars(
@@ -454,7 +465,7 @@ async def _find_order(db: AsyncSession, user_id: str, order_id: str | None, lock
 
 async def track_order(user_id: str, order_id: str | None = None) -> OrderView:
     async with Session() as db:
-        return (await _order_views(db, [await _find_order(db, user_id, order_id)]))[0]
+        return (await order_views(db, [await _find_order(db, user_id, order_id)]))[0]
 
 
 async def cancel_order(user_id: str, order_id: str) -> OrderView:
@@ -466,7 +477,7 @@ async def cancel_order(user_id: str, order_id: str) -> OrderView:
             raise Refusal("TOO_LATE_TO_CANCEL", f"The order is {status} and can't be cancelled.")
         order.cancelled_at = now
         await db.flush()
-        return (await _order_views(db, [order]))[0]
+        return (await order_views(db, [order]))[0]
 
 
 async def order_history(user_id: str, limit: int = 5) -> OrderHistory:
@@ -480,8 +491,8 @@ async def order_history(user_id: str, limit: int = 5) -> OrderHistory:
                 .limit(50)
             )
         )
-        views = await _order_views(db, orders)
-    diner = _diner(user)
+        views = await order_views(db, orders)
+    diner = diner_for(user)
     counts: Counter[str] = Counter()
     for view in views:
         if view.status != "CANCELLED":

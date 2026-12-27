@@ -118,6 +118,41 @@ class OrderHistory(BaseModel):
     usual: list[UsualDish] = Field(description="Most ordered dishes, best first")
 
 
+class GroupDish(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    line_total: int
+
+
+class GroupMember(BaseModel):
+    guest_id: str | None = Field(description="Empty for the host")
+    name: str
+    dishes: list[GroupDish] = Field(default_factory=list)
+    total: int = 0
+
+
+class GroupView(BaseModel):
+    code: str
+    state: Literal["open", "ordered", "closed"]
+    host: str
+    restaurant_name: str
+    members: list[GroupMember]
+    total: int
+    order_status: Status | None
+    eta_minutes: int | None
+
+
+class HostGroup(BaseModel):
+    group: GroupView | None
+    cart: CartView
+
+
+class GroupMenu(BaseModel):
+    dishes: list[DishView]
+    hidden: int = Field(description="Dishes left out because they don't suit everyone")
+
+
 class Profile(BaseModel):
     user_id: str
     name: str

@@ -129,6 +129,41 @@ class OrderItem(Base):
     quantity: Mapped[int]
 
 
+class Group(Base):
+    """A cart that friends can add to. The id is the secret part of the link."""
+
+    __tablename__ = "group_orders"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    host_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    created_at: Mapped[float]
+    expires_at: Mapped[float]
+    closed: Mapped[bool] = mapped_column(default=False)
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"))
+
+
+class Guest(Base):
+    __tablename__ = "group_guests"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("group_orders.id"), index=True)
+    name: Mapped[str]
+    diet: Mapped[str]
+    allergens: Mapped[list[str]] = mapped_column(JSON)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    joined_at: Mapped[float] = mapped_column(default=time.time)
+
+
+class Pick(Base):
+    """A friend's share of a cart item."""
+
+    __tablename__ = "group_picks"
+    __table_args__ = (UniqueConstraint("guest_id", "dish_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    guest_id: Mapped[str] = mapped_column(ForeignKey("group_guests.id"), index=True)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    quantity: Mapped[int]
+
+
 def make_engine(url: str) -> AsyncEngine:
     if url.startswith(("postgres://", "postgresql://")):
         url = "postgresql+asyncpg://" + url.split("://", 1)[1]
