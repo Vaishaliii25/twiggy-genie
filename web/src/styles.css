@@ -170,10 +170,6 @@ button.link {
 .pitch p {
   max-width: 38ch;
 }
-.pitch small {
-  color: inherit;
-  opacity: 0.8;
-}
 .pitch .big {
   font-size: clamp(2.2rem, 5vw, 4rem);
   max-width: 12ch;

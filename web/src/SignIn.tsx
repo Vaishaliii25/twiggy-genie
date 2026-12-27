@@ -46,7 +46,6 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         >
           Try it without an account
         </button>
-        <small>Opens a vegetarian profile in Bengaluru with a peanut allergy. You can change it.</small>
       </section>
       <form className="card" onSubmit={submit}>
         <h2>{creating ? 'Create your account' : 'Log in'}</h2>
