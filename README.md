@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+**Live app:** https://twiggy-genie-p7uj.onrender.com (the first visit can take a minute to load)
+
 A food delivery backend that AI assistants can order from. Built for India AI Open, Round 2.
 
 - **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
@@ -39,13 +41,34 @@ uv run python -m genie.cli --diet veg --allergens peanut
 Get a token for a new test user:
 
 ```sh
-curl -X POST localhost:8000/api/eval/token -H 'content-type: application/json' \
+curl -X POST https://twiggy-genie-p7uj.onrender.com/api/eval/token \
+  -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Connect to `http://localhost:8000/mcp` (Streamable HTTP) with the header
+Connect to `https://twiggy-genie-p7uj.onrender.com/mcp` (Streamable HTTP) with the header
 `Authorization: Bearer <token>`. Signed-in users can create a token from their profile in the
-web app, or with `POST /api/mcp-token`.
+web app, or with `POST /api/mcp-token`. For a local server, use `http://localhost:8000` instead.
+
+For Claude Desktop, open Settings > Developer > Edit Config, add this and restart the app. It needs
+Node.js.
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote@0.19.0", "https://twiggy-genie-p7uj.onrender.com/mcp",
+        "--transport", "http-only", "--header", "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Then ask: "Use Twiggy to find me something spicy under ₹300 that arrives in 30 minutes."
 
 | Tool | Description |
 |---|---|
