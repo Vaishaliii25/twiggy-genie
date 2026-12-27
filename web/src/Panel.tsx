@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { GroupBox } from './Group'
+import { Lines } from './Lines'
 import { OrderCard } from './OrderCard'
 import type { Cart, Group, Order } from './types'
 
@@ -38,11 +39,13 @@ export function Panel(props: Props) {
         <h2>Cart</h2>
         {cart?.items.length ? (
           <>
-            <p className="muted">
-              {cart.restaurant_name}, about {cart.eta_minutes} min
-            </p>
-            <ul className="lines">
-              {cart.items.map((item) => (
+            {!cart.outlets.length && (
+              <p className="muted">
+                {cart.restaurant_name}, about {cart.eta_minutes} min
+              </p>
+            )}
+            <Lines cart={cart}>
+              {(item) => (
                 <li key={item.dish_id}>
                   <span className="dish">
                     {item.name}
@@ -56,8 +59,8 @@ export function Panel(props: Props) {
                   />
                   <span className="price">₹{item.line_total}</span>
                 </li>
-              ))}
-            </ul>
+              )}
+            </Lines>
             {cart.warnings.map((warning) => (
               <p key={warning} className="warning">
                 {warning}
@@ -69,14 +72,14 @@ export function Panel(props: Props) {
             <button className="primary wide" disabled={busy} onClick={onCheckout}>
               Review order
             </button>
-            {!group && (
-              <button className="wide" onClick={() => share(true)}>
-                Order with friends
-              </button>
-            )}
           </>
         ) : (
           <p className="muted">Nothing here yet. Tell Genie what you’re craving.</p>
+        )}
+        {!group && (
+          <button className="wide" onClick={() => share(true)}>
+            Order with friends
+          </button>
         )}
         {group && <GroupBox group={group} onStop={() => share(false)} />}
         {error && (

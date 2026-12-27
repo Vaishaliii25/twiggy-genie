@@ -1,11 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { ApiError, api } from './api'
 import { Members } from './Group'
 import { Logo } from './Logo'
 import { Steps } from './OrderCard'
 import { Quantity, Spice } from './Panel'
 import { FoodFields } from './ProfileFields'
-import type { Dish, Group } from './types'
+import type { Group, GroupMenu } from './types'
 
 interface Friend {
   guest_id: string
@@ -34,7 +34,8 @@ export function FriendPage({ code }: { code: string }) {
         if (stopped) return
         setGroup(latest)
         setError('')
-        again = latest.state === 'open' || !['DELIVERED', 'CANCELLED', null].includes(latest.order_status)
+        const moving = latest.orders.some((o) => !['DELIVERED', 'CANCELLED'].includes(o.status))
+        again = latest.state === 'open' || moving
       } catch (e) {
         if (stopped) return
         setError((e as Error).message)
@@ -78,26 +79,26 @@ export function FriendPage({ code }: { code: string }) {
       <main>
         {group && (
           <>
-            <h2>
-              {group.host === 'The host' ? 'Group order' : `${group.host}’s order`} from {group.restaurant_name}
-            </h2>
+            <h2>{group.host === 'The host' ? 'Group order' : `${group.host}’s group order`}</h2>
             {group.state === 'closed' && <p>This group order is closed.</p>}
-            {group.state === 'ordered' && (
-              <section className="card order">
-                {group.order_status === 'CANCELLED' ? (
-                  <p className="error">The order was cancelled.</p>
+            {group.orders.map((order) => (
+              <section key={order.order_id} className="card order">
+                <header>
+                  <h3>{order.restaurant_name}</h3>
+                  <span>{order.eta_minutes} min</span>
+                </header>
+                {order.status === 'CANCELLED' ? (
+                  <p className="error">This order was cancelled.</p>
                 ) : (
-                  <>
-                    <p>The order is placed. It takes about {group.eta_minutes} minutes.</p>
-                    <Steps status={group.order_status!} />
-                  </>
+                  <Steps status={order.status} />
                 )}
-                {mine && <p className="total"><span>Your share</span> <b>₹{mine.total}</b></p>}
               </section>
-            )}
+            ))}
             {group.state === 'open' && !friend && (
               <form className="card" onSubmit={join}>
-                <p>Add your own dishes. {group.host} places the order.</p>
+                <p>
+                  Add your own dishes from any restaurant. {group.host} places the order.
+                </p>
                 <label>
                   Your name
                   <input name="name" maxLength={30} required autoComplete="given-name" />
@@ -108,12 +109,17 @@ export function FriendPage({ code }: { code: string }) {
               </form>
             )}
             {group.state === 'open' && friend && (
-              <FriendMenu key={group.restaurant_name} path={path} friend={friend} group={group} onGroup={setGroup} />
+              <FriendMenu path={path} friend={friend} group={group} onGroup={setGroup} />
             )}
             {friend && group.state !== 'closed' && (
               <section>
                 <h3>Everyone’s dishes</h3>
                 <Members group={group} me={friend.guest_id} />
+                {group.state === 'ordered' && mine && (
+                  <p className="total">
+                    <span>Your share</span> <b>₹{mine.total}</b>
+                  </p>
+                )}
                 <p className="total">
                   <span>Total</span> <b>₹{group.total}</b>
                 </p>
@@ -140,66 +146,102 @@ interface MenuProps {
 }
 
 function FriendMenu({ path, friend, group, onGroup }: MenuProps) {
-  const [menu, setMenu] = useState<{ dishes: Dish[]; hidden: number } | null>(null)
-  const [find, setFind] = useState('')
+  const [menu, setMenu] = useState<GroupMenu | null>(null)
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState('') // the restaurant whose whole menu is shown
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api<{ dishes: Dish[]; hidden: number }>('GET', `${path}/menu`, undefined, friend.token)
-      .then(setMenu)
-      .catch((e: Error) => setError(e.message))
-  }, [path, friend.token])
+    let stale = false
+    const wanted = new URLSearchParams(open ? { restaurant_id: open } : { query })
+    const timer = setTimeout(
+      () =>
+        api<GroupMenu>('GET', `${path}/menu?${wanted}`, undefined, friend.token)
+          .then((found) => !stale && setMenu(found))
+          .catch((e: Error) => !stale && setError(e.message)),
+      query && !open ? 300 : 0,
+    )
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [path, friend.token, query, open])
 
-  const change = useCallback(
-    async (dishId: string, quantity: number) => {
-      setBusy(true)
-      setError('')
-      try {
-        onGroup(await api<Group>('PUT', `${path}/dishes/${dishId}`, { quantity }, friend.token))
-      } catch (e) {
-        setError((e as Error).message)
-      }
-      setBusy(false)
-    },
-    [path, friend.token, onGroup],
-  )
+  const change = async (dishId: string, quantity: number) => {
+    setBusy(true)
+    setError('')
+    try {
+      onGroup(await api<Group>('PUT', `${path}/dishes/${dishId}`, { quantity }, friend.token))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setBusy(false)
+  }
 
   const mine = group.members.find((m) => m.guest_id === friend.guest_id)?.dishes ?? []
-  const words = find.toLowerCase().split(/\s+/)
-  const shown = menu?.dishes.filter((d) => words.every((w) => d.name.toLowerCase().includes(w))) ?? []
   return (
     <section>
       <input
         type="search"
-        placeholder="Find a dish"
-        aria-label="Find a dish"
-        value={find}
-        onChange={(e) => setFind(e.target.value)}
+        maxLength={200}
+        placeholder="What are you craving?"
+        aria-label="Search every restaurant"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setOpen('')
+        }}
       />
+      {open && (
+        <button className="link" onClick={() => setOpen('')}>
+          Back to all restaurants
+        </button>
+      )}
+      {menu?.nothing_matched && !open && (
+        <p>
+          {menu.restaurants.length
+            ? 'Nothing that suits everyone matches that. These come closest.'
+            : 'Nothing that suits everyone matches that.'}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <ul className="lines menu">
-        {shown.map((dish) => (
-          <li key={dish.dish_id}>
-            <span className="dish">
-              {dish.name}
-              <small>₹{dish.price}</small>
-              <Spice level={dish.spice_level} />
-            </span>
-            <Quantity
-              name={dish.name}
-              value={mine.find((d) => d.dish_id === dish.dish_id)?.quantity ?? 0}
-              busy={busy}
-              onChange={(quantity) => change(dish.dish_id, quantity)}
-            />
-          </li>
-        ))}
-      </ul>
-      {menu && !shown.length && <p className="muted">No dish here matches that.</p>}
+      {menu?.restaurants.map((r) => (
+        <section key={r.restaurant_id} className="outlet">
+          <h4>
+            {r.name}
+            <small>{r.cuisine}</small>
+          </h4>
+          <ul className="lines menu">
+            {r.dishes.map((dish) => (
+              <li key={dish.dish_id}>
+                <span className="dish">
+                  {dish.name}
+                  <small>
+                    ₹{dish.price}, about {dish.eta_minutes} min
+                  </small>
+                  <Spice level={dish.spice_level} />
+                </span>
+                <Quantity
+                  name={dish.name}
+                  value={mine.find((d) => d.dish_id === dish.dish_id)?.quantity ?? 0}
+                  busy={busy}
+                  onChange={(quantity) => change(dish.dish_id, quantity)}
+                />
+              </li>
+            ))}
+          </ul>
+          {!open && (query || !group.total) && (
+            <button className="link" onClick={() => setOpen(r.restaurant_id)}>
+              See the full menu
+            </button>
+          )}
+        </section>
+      ))}
       {menu && menu.hidden > 0 && (
         <p className="muted">
           {menu.hidden} {menu.hidden === 1 ? 'dish is' : 'dishes are'} hidden because of someone’s diet or

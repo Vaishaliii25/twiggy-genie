@@ -17,12 +17,12 @@ export function GroupBox({ group, onStop }: Props) {
   }
   const share = () =>
     navigator
-      .share({ title: 'Twiggy Genie', text: `Add your food to my ${group.restaurant_name} order`, url: link })
+      .share({ title: 'Twiggy Genie', text: 'Add your food to our order', url: link })
       .catch(() => {})
   return (
     <div className="card group">
       <h3>Friends can add dishes</h3>
-      <p className="muted">Send them this link. Only you can place the order.</p>
+      <p className="muted">Send them this link. They can choose from any restaurant, and only you can place the order.</p>
       <input readOnly value={link} aria-label="Group link" onFocus={(e) => e.target.select()} />
       <div className="actions">
         <button onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
@@ -38,6 +38,8 @@ export function GroupBox({ group, onStop }: Props) {
 
 /** `me` is the guest id of whoever is looking, or null for the host. */
 export function Members({ group, me }: { group: Group; me: string | null }) {
+  const places = new Set(group.members.flatMap((m) => m.dishes.map((d) => d.restaurant_name)))
+  const from = (place: string) => (places.size > 1 ? ` (${place})` : '')
   return (
     <ul className="members">
       {group.members.map((m) => (
@@ -45,7 +47,7 @@ export function Members({ group, me }: { group: Group; me: string | null }) {
           <span className="dish">
             <b>{m.guest_id === me ? 'You' : m.name}</b>
             <small>
-              {m.dishes.map((d) => `${d.quantity} × ${d.name}`).join(', ') || 'Nothing yet'}
+              {m.dishes.map((d) => `${d.quantity} × ${d.name}${from(d.restaurant_name)}`).join(', ') || 'Nothing yet'}
             </small>
           </span>
           <span className="price">₹{m.total}</span>

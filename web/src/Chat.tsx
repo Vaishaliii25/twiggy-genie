@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { Lines } from './Lines'
 import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
 import { Text } from './Text'
@@ -99,7 +100,7 @@ export function Chat({ chat, profile, orders, group, onCancel }: Props) {
             message={message}
             working={busy && i === messages.length - 1}
             group={group}
-            order={orders.find((o) => o.order_id === message.orderId)}
+            orders={orders.filter((o) => message.orderIds?.includes(o.order_id))}
             onYes={() => send('yes')}
             onEdit={() => input.current?.focus()}
             onCancel={onCancel}
@@ -171,13 +172,13 @@ interface BubbleProps {
   message: Message
   working: boolean
   group: Group | null
-  order?: Order
+  orders: Order[]
   onYes: () => void
   onEdit: () => void
   onCancel: (id: string) => Promise<void>
 }
 
-function Bubble({ message, working, group, order, onYes, onEdit, onCancel }: BubbleProps) {
+function Bubble({ message, working, group, orders, onYes, onEdit, onCancel }: BubbleProps) {
   if (message.role === 'user') return <p className="bubble mine">{message.text}</p>
   return (
     <div className="reply">
@@ -203,7 +204,9 @@ function Bubble({ message, working, group, order, onYes, onEdit, onCancel }: Bub
           onEdit={onEdit}
         />
       )}
-      {order && <OrderCard order={order} onCancel={onCancel} />}
+      {orders.map((order) => (
+        <OrderCard key={order.order_id} order={order} onCancel={onCancel} />
+      ))}
     </div>
   )
 }
@@ -218,6 +221,7 @@ interface PreviewProps {
 
 function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
   const { cart } = preview
+  const count = cart.outlets.length
   const guests = (dishId: string) =>
     plan?.dishes.find((d) => d.dish_id === dishId)?.guests ??
     group?.members
@@ -227,11 +231,11 @@ function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
   return (
     <article className="card preview">
       <header>
-        <h3>{cart.restaurant_name}</h3>
+        <h3>{count > 1 ? `${count} orders, one for each restaurant` : cart.restaurant_name}</h3>
         <span>{cart.eta_minutes} min</span>
       </header>
-      <ul className="lines">
-        {cart.items.map((item) => (
+      <Lines cart={cart}>
+        {(item) => (
           <li key={item.dish_id}>
             <span className="dish">
               {item.quantity} × {item.name}
@@ -239,8 +243,8 @@ function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
             </span>
             <span className="price">₹{item.line_total}</span>
           </li>
-        ))}
-      </ul>
+        )}
+      </Lines>
       <p className="total">
         <span>Total, nothing to add</span> <b>₹{cart.total}</b>
       </p>
@@ -250,7 +254,7 @@ function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
       )}
       <div className="actions">
         <button className="primary" onClick={onYes}>
-          Place order
+          {count > 1 ? `Place ${count} orders` : 'Place order'}
         </button>
         <button onClick={onEdit}>Change something</button>
       </div>

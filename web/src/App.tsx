@@ -95,6 +95,11 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
   const refreshCart = useCallback(() => {
     api<Cart>('GET', '/cart').then(setCart).catch(() => {})
   }, [setCart])
+  const refreshOrders = useCallback(() => {
+    api<{ orders: Order[] }>('GET', '/orders')
+      .then((history) => setOrders(history.orders))
+      .catch(() => {})
+  }, [])
   const refreshGroup = useCallback(() => {
     api<{ group: Group | null }>('GET', '/group')
       .then((answer) => setGroup(answer.group))
@@ -105,6 +110,7 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
     onCart: setCart,
     onOrder: (order) => {
       keepOrder(order)
+      if (order.also_placed.length) refreshOrders()
       refreshCart()
       refreshGroup()
     },
@@ -113,11 +119,9 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
 
   useEffect(() => {
     refreshCart()
-    api<{ orders: Order[] }>('GET', '/orders')
-      .then((history) => setOrders(history.orders))
-      .catch(() => {})
+    refreshOrders()
     refreshGroup()
-  }, [refreshCart, refreshGroup])
+  }, [refreshCart, refreshOrders, refreshGroup])
 
   // While friends can add dishes, keep their list and the cart up to date.
   const sharing = group !== null
