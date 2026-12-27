@@ -1,40 +1,49 @@
 """Group orders: friends open a link and add their own dishes to the host's cart.
 
-Friends need no account and can't order. A dish has to suit the friend who adds it and the host.
+Friends need no account and can't order. A dish has to suit the friend who adds it and the host. It can
+come from any restaurant, and each restaurant becomes its own order.
 """
 
 import secrets
 import time
+from dataclasses import replace
 
 from sqlalchemy import func, select
 
 from . import service
 from .auth import hash_token
-from .catalog import Diner, blocked_reason, catalog
+from .catalog import Diner, Filters, blocked_reason, catalog
 from .db import Cart, CartItem, Group, Guest, Order, Pick, Session, User, new_id
 from .errors import Refusal
 from .geo import CITIES
 from .picks import open_group, picks_of
 from .rules import canonical_allergens
-from .schemas import GroupDish, GroupMember, GroupMenu, GroupView, HostGroup
+from .schemas import (
+    GroupDish,
+    GroupMember,
+    GroupMenu,
+    GroupOrder,
+    GroupView,
+    HostGroup,
+    RestaurantHit,
+)
 
 OPEN_SECONDS = 3 * 60 * 60
 MAX_GUESTS = 20
+SEARCH_RESULTS = 8  # restaurants
 
 
 async def share(user_id: str) -> HostGroup:
     """Open the cart to friends, or return the group that is already open."""
     async with Session.begin() as db:
-        cart = await service.locked_cart(db, user_id)
+        await service.locked_cart(db, user_id)
         if await open_group(db, user_id) is None:
-            if not cart.restaurant_id:
-                raise Refusal("CART_EMPTY", "Add a dish first, so friends know the restaurant.")
             now = time.time()
             db.add(
                 Group(
                     id=secrets.token_urlsafe(12),
                     host_id=user_id,
-                    restaurant_id=cart.restaurant_id,
+                    order_ids=[],
                     created_at=now,
                     expires_at=now + OPEN_SECONDS,
                 )
@@ -84,21 +93,43 @@ async def for_friends(code: str) -> GroupView:
         return await _view(db, await _find(db, code))
 
 
-async def menu(code: str, token: str) -> GroupMenu:
-    """Dishes that suit both this friend and the host."""
+async def menu(code: str, token: str, query: str = "", restaurant_id: str = "") -> GroupMenu:
+    """Dishes that suit both this friend and the host.
+
+    Searches every restaurant, or shows one restaurant's menu. With neither, it shows the menus of
+    the restaurants already in the order, or good places to start.
+    """
     async with Session() as db:
         group = await _find(db, code)
         guest = await _guest(db, group, token)
         host = await db.get_one(User, group.host_id)
-        cart = await db.get_one(Cart, group.host_id)
-    restaurant_id = cart.restaurant_id or group.restaurant_id
-    diners = [service.diner_for(host, cart), _diner(guest, host)]
-    dishes = catalog.menu[restaurant_id]
-    suitable = [d for d in dishes if not any(blocked_reason(d, diner) for diner in diners)]
-    return GroupMenu(
-        dishes=[catalog.dish_view(d, diners[0]) for d in suitable],
-        hidden=len(dishes) - len(suitable),
+        limits = service.diner_for(host, await db.get_one(Cart, group.host_id))
+        rows = await db.scalars(
+            select(CartItem.dish_id).where(CartItem.user_id == host.id).order_by(CartItem.id)
+        )
+        in_order = dict.fromkeys(catalog.dishes[dish_id].restaurant_id for dish_id in rows)
+    both = replace(
+        limits,
+        diets=tuple(sorted({*limits.diets, guest.diet})),
+        avoid=tuple(sorted({*limits.avoid, *guest.allergens})),
     )
+    shown = [catalog.restaurant(restaurant_id).id] if restaurant_id else list(in_order)
+    if query.strip() or not shown:
+        found = catalog.search(Filters(query, limit=SEARCH_RESULTS), both)
+        # The reason nothing matched could give away the host's allergies, so it isn't passed on.
+        return GroupMenu(
+            restaurants=found.restaurants or found.alternatives,
+            nothing_matched=not found.match_count,
+        )
+    restaurants, hidden = [], 0
+    for r in map(catalog.restaurants.get, shown):
+        dishes = [
+            catalog.dish_view(d, both) for d in catalog.menu[r.id] if not blocked_reason(d, both)
+        ]
+        hidden += len(catalog.menu[r.id]) - len(dishes)
+        view = catalog.restaurant_view(r, both).model_dump()
+        restaurants.append(RestaurantHit(**view, dishes=dishes))
+    return GroupMenu(restaurants=restaurants, hidden=hidden)
 
 
 async def set_dish(code: str, token: str, dish_id: str, quantity: int) -> GroupView:
@@ -110,11 +141,10 @@ async def set_dish(code: str, token: str, dish_id: str, quantity: int) -> GroupV
         cart = await service.locked_cart(db, group.host_id)
         await _must_be_open(db, group)
         host = await db.get_one(User, group.host_id)
-        restaurant = catalog.restaurants[cart.restaurant_id or group.restaurant_id]
+        restaurant = catalog.restaurants[dish.restaurant_id]
         if quantity:
-            if dish.restaurant_id != restaurant.id:
-                raise Refusal("WRONG_RESTAURANT", f"This order is from {restaurant.name}.")
             service.check_restaurant(restaurant, host)
+            await service.check_restaurant_fits(db, host.id, restaurant)
             service.check_dish(dish, _diner(guest, host))
             # The host's allergies are theirs to share, so this doesn't say why.
             if blocked_reason(dish, service.diner_for(host, cart)):
@@ -143,9 +173,6 @@ async def set_dish(code: str, token: str, dish_id: str, quantity: int) -> GroupV
         elif pick:
             await db.delete(pick)
         await db.flush()
-        left = await db.scalar(select(func.count(CartItem.id)).where(CartItem.user_id == host.id))
-        # Limits the host stated for this order stay, even while the cart is empty.
-        cart.restaurant_id = restaurant.id if left else None
         return await _view(db, group)
 
 
@@ -180,24 +207,20 @@ def _diner(guest: Guest, host: User) -> Diner:
 async def _view(db, group: Group) -> GroupView:
     """What everyone with the link can see. It leaves out the address, diets and allergies."""
     host = await db.get_one(User, group.host_id)
-    cart = await db.get_one(Cart, group.host_id)
     guests = await db.scalars(
         select(Guest).where(Guest.group_id == group.id).order_by(Guest.joined_at, Guest.id)
     )
     members = {g.id: GroupMember(guest_id=g.id, name=g.name) for g in guests}
     left: dict[str, int] = {}
-    restaurant_id = group.restaurant_id
-    order = None
-    if group.order_id:
-        placed = await db.get_one(Order, group.order_id)
-        order = (await service.order_views(db, [placed]))[0]
-        restaurant_id = order.restaurant_id
-        left = {i.dish_id: i.quantity for i in order.items}
+    orders = []
+    if group.order_ids:
+        placed = [await db.get_one(Order, order_id) for order_id in group.order_ids]
+        orders = await service.order_views(db, placed)
+        left = {i.dish_id: i.quantity for order in orders for i in order.items}
     elif not group.closed:
-        restaurant_id = cart.restaurant_id or restaurant_id
         rows = await db.scalars(select(CartItem).where(CartItem.user_id == host.id))
         left = {i.dish_id: i.quantity for i in rows}
-    if order or not group.closed:
+    if orders or not group.closed:
         for guest, pick in await picks_of(db, group):
             _add(members[guest.id], pick.dish_id, pick.quantity)
             left[pick.dish_id] = left.get(pick.dish_id, 0) - pick.quantity
@@ -209,20 +232,22 @@ async def _view(db, group: Group) -> GroupView:
     over = group.closed or group.expires_at <= time.time()
     return GroupView(
         code=group.id,
-        state="ordered" if order else "closed" if over else "open",
+        state="ordered" if orders else "closed" if over else "open",
         host=owner.name,
-        restaurant_name=catalog.restaurants[restaurant_id].name,
         members=everyone,
         total=sum(m.total for m in everyone),
-        order_status=order.status if order else None,
-        eta_minutes=order.eta_minutes if order else None,
+        orders=[GroupOrder(**o.model_dump(include=set(GroupOrder.model_fields))) for o in orders],
     )
 
 
 def _add(member: GroupMember, dish_id: str, quantity: int) -> None:
     dish = catalog.dishes[dish_id]
     line = GroupDish(
-        dish_id=dish_id, name=dish.name, quantity=quantity, line_total=dish.price * quantity
+        dish_id=dish_id,
+        name=dish.name,
+        restaurant_name=catalog.restaurants[dish.restaurant_id].name,
+        quantity=quantity,
+        line_total=dish.price * quantity,
     )
     member.dishes.append(line)
     member.total += line.line_total

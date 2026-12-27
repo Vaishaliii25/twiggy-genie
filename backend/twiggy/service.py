@@ -14,7 +14,7 @@ from .config import settings
 from .db import Cart, CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Session, User
 from .errors import Refusal
 from .geo import travel_minutes
-from .picks import friends_dishes, host_changed, ordered
+from .picks import friends_dishes, host_changed, open_group, ordered
 from .rules import canonical_allergens
 from .schemas import (
     CartLine,
@@ -24,6 +24,8 @@ from .schemas import (
     OrderHistory,
     OrderPreview,
     OrderView,
+    Outlet,
+    PlacedOrder,
     Profile,
     SearchResult,
     StatusEvent,
@@ -31,6 +33,7 @@ from .schemas import (
 )
 
 MAX_QUANTITY = 20
+MAX_RESTAURANTS = 5  # in a cart shared with friends
 ROLLING_WINDOW_SECONDS = 30 * 60
 
 
@@ -70,25 +73,51 @@ async def _items(db: AsyncSession, user_id: str) -> list[tuple[CartItem, Dish]]:
     return [tuple(row) for row in rows]
 
 
-async def _cart_view(db: AsyncSession, user: User, cart: Cart) -> CartView:
+def _by_restaurant(items: list[tuple[CartItem, Dish]]) -> dict[str, list[tuple[CartItem, Dish]]]:
+    groups: dict[str, list[tuple[CartItem, Dish]]] = {}
+    for item, dish in items:
+        groups.setdefault(dish.restaurant_id, []).append((item, dish))
+    return groups
+
+
+def _outlet(restaurant_id: str, items: list[tuple[CartItem, Dish]], user: User) -> Outlet:
+    restaurant = catalog.restaurants[restaurant_id]
+    travel = travel_minutes(restaurant.lat, restaurant.lng, user.lat, user.lng)
+    return Outlet(
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        total=sum(d.price * i.quantity for i, d in items),
+        eta_minutes=max(d.prep_minutes for _, d in items) + travel,
+    )
+
+
+async def _cart_view(db: AsyncSession, user: User) -> CartView:
     items = await _items(db, user.id)
     if not items:
         return CartView()
-    restaurant = await db.get_one(Restaurant, cart.restaurant_id)
-    total = sum(d.price * i.quantity for i, d in items)
+    outlets = [_outlet(rid, lines, user) for rid, lines in _by_restaurant(items).items()]
+    total = sum(o.total for o in outlets)
     warnings = []
     if user.budget and total > user.budget:
         warnings.append(
             f"₹{total} is ₹{total - user.budget} over the user's usual budget of ₹{user.budget}."
         )
-    if added := await friends_dishes(db, user.id):
-        warnings.append(f"Friends added {added} of these dishes through the group link.")
+    if await open_group(db, user.id):
+        added = await friends_dishes(db, user.id)
+        warnings.append(
+            f"This cart is shared with friends, who added {added} of its dishes. "
+            "It can have dishes from several restaurants."
+        )
+    if len(outlets) > 1:
+        warnings.append(f"This will be placed as {len(outlets)} orders, one for each restaurant.")
+    names = [o.restaurant_name for o in outlets]
     return CartView(
-        restaurant_id=restaurant.id,
-        restaurant_name=restaurant.name,
+        restaurant_id=outlets[0].restaurant_id,
+        restaurant_name=" and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names),
         items=[
             CartLine(
                 dish_id=d.id,
+                restaurant_id=d.restaurant_id,
                 name=d.name,
                 unit_price=d.price,
                 quantity=i.quantity,
@@ -98,15 +127,15 @@ async def _cart_view(db: AsyncSession, user: User, cart: Cart) -> CartView:
             for i, d in items
         ],
         total=total,
-        eta_minutes=max(d.prep_minutes for _, d in items)
-        + travel_minutes(restaurant.lat, restaurant.lng, user.lat, user.lng),
+        eta_minutes=max(o.eta_minutes for o in outlets),
+        outlets=outlets if len(outlets) > 1 else [],
         warnings=warnings,
     )
 
 
 async def _reset_cart(db: AsyncSession, cart: Cart) -> None:
     await db.execute(delete(CartItem).where(CartItem.user_id == cart.user_id))
-    cart.restaurant_id, cart.diet, cart.avoid_allergens = None, None, []
+    cart.diet, cart.avoid_allergens = None, []
 
 
 def check_restaurant(restaurant: Restaurant, user: User) -> None:
@@ -167,7 +196,7 @@ async def get_menu(
 
 async def view_cart(user_id: str) -> CartView:
     async with Session() as db:
-        return await _cart_view(db, await _user(db, user_id), await db.get_one(Cart, user_id))
+        return await _cart_view(db, await _user(db, user_id))
 
 
 async def add_to_cart(
@@ -197,16 +226,9 @@ async def add_to_cart(
             )
         if replace_cart:  # keeps the limits stated for this order
             await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
-            cart.restaurant_id = None
         diner = diner_for(user, cart, avoid_allergens, diet)
         check_dish(dish, diner)
-        if cart.restaurant_id and cart.restaurant_id != restaurant.id:
-            raise Refusal(
-                "DIFFERENT_RESTAURANT",
-                "An order comes from one restaurant, and the cart has another one's dishes. "
-                "Ask the user, then retry with replace_cart=true to start over.",
-                cart_restaurant=catalog.restaurants[cart.restaurant_id].name,
-            )
+        await check_restaurant_fits(db, user_id, restaurant)
         item = await db.scalar(
             select(CartItem).where(CartItem.user_id == user_id, CartItem.dish_id == dish.id)
         )
@@ -215,13 +237,31 @@ async def add_to_cart(
             item.quantity += quantity
         else:
             db.add(CartItem(user_id=user_id, dish_id=dish.id, quantity=quantity))
-        cart.restaurant_id = restaurant.id
         cart.avoid_allergens = sorted(
             {*cart.avoid_allergens, *canonical_allergens(avoid_allergens)}
         )
         cart.diet = diet or cart.diet
         await db.flush()
-        return await _cart_view(db, user, cart)
+        return await _cart_view(db, user)
+
+
+async def check_restaurant_fits(db: AsyncSession, user_id: str, restaurant: Restaurant) -> None:
+    """A cart has one restaurant, unless it is shared with friends."""
+    in_cart = _by_restaurant(await _items(db, user_id))
+    if not in_cart or restaurant.id in in_cart:
+        return
+    if await open_group(db, user_id) is None:
+        raise Refusal(
+            "DIFFERENT_RESTAURANT",
+            "An order comes from one restaurant, and the cart has another one's dishes. "
+            "Ask the user, then retry with replace_cart=true to start over.",
+            cart_restaurant=catalog.restaurants[next(iter(in_cart))].name,
+        )
+    if len(in_cart) >= MAX_RESTAURANTS:
+        raise Refusal(
+            "TOO_MANY_RESTAURANTS",
+            f"A shared cart can have {MAX_RESTAURANTS} restaurants. Choose from one already in it.",
+        )
 
 
 def check_quantity(quantity: int) -> None:
@@ -249,7 +289,7 @@ async def update_cart_item(user_id: str, dish_id: str, quantity: int) -> CartVie
         await db.flush()
         if not await _items(db, user_id):
             await _reset_cart(db, cart)
-        return await _cart_view(db, user, cart)
+        return await _cart_view(db, user)
 
 
 def _fingerprint(items: list[tuple[CartItem, Dish]], user: User) -> str:
@@ -257,12 +297,13 @@ def _fingerprint(items: list[tuple[CartItem, Dish]], user: User) -> str:
     return hashlib.sha256(json.dumps(content).encode()).hexdigest()
 
 
-async def _recheck(db: AsyncSession, user: User, cart: Cart, diner: Diner):
+async def _recheck(db: AsyncSession, user: User, diner: Diner):
     """Check the cart again using current database rows."""
     items = await _items(db, user.id)
     if not items:
         raise Refusal("CART_EMPTY", "The cart is empty. Add a dish first.")
-    check_restaurant(await db.get_one(Restaurant, cart.restaurant_id), user)
+    for restaurant_id in _by_restaurant(items):
+        check_restaurant(await db.get_one(Restaurant, restaurant_id), user)
     for _, dish in items:
         check_dish(dish, diner)
     return items
@@ -316,8 +357,8 @@ async def preview_order(
 ) -> OrderPreview:
     async with Session.begin() as db:
         user, cart = await _user(db, user_id), await locked_cart(db, user_id)
-        items = await _recheck(db, user, cart, diner_for(user, cart, avoid_allergens, diet))
-        view = await _cart_view(db, user, cart)
+        items = await _recheck(db, user, diner_for(user, cart, avoid_allergens, diet))
+        view = await _cart_view(db, user)
         if max_total is not None and view.total > max_total:
             raise Refusal(
                 "OVER_STATED_LIMIT",
@@ -363,7 +404,7 @@ async def place_order(user_id: str, confirmation_id: str) -> OrderView:
                 "CONFIRMATION_EXPIRED", "The preview has expired. Call preview_order again."
             )
 
-        items = await _recheck(db, user, cart, diner_for(user, cart))
+        items = await _recheck(db, user, diner_for(user, cart))
         if _fingerprint(items, user) != confirmation.fingerprint:
             raise Refusal(
                 "CART_CHANGED",
@@ -384,35 +425,61 @@ async def place_order(user_id: str, confirmation_id: str) -> OrderView:
         else:
             refusal = None
             confirmation.state = "used"
-            view = await _cart_view(db, user, cart)
-            order = Order(
-                user_id=user_id,
-                restaurant_id=cart.restaurant_id,
-                confirmation_id=confirmation.id,
-                address=user.address,
-                total=total,
-                eta_minutes=view.eta_minutes,
-                placed_at=time.time(),
-            )
-            db.add(order)
-            await db.flush()
-            for item, dish in items:
-                db.add(
-                    OrderItem(
-                        order_id=order.id,
-                        dish_id=dish.id,
-                        name=dish.name,
-                        price=dish.price,
-                        quantity=item.quantity,
-                    )
-                )
-            await ordered(db, order)
+            orders = await _split_into_orders(db, user, confirmation, items)
+            await ordered(db, user_id, orders)
             await _reset_cart(db, cart)
             await db.flush()
-            placed = (await order_views(db, [order]))[0]
+            placed, *others = await order_views(db, orders)
+            placed.also_placed = [PlacedOrder(**o.model_dump(include=_PLACED)) for o in others]
     if refusal:
         raise refusal
     return placed
+
+
+_PLACED = set(PlacedOrder.model_fields)
+
+
+async def _split_into_orders(
+    db: AsyncSession, user: User, confirmation: Confirmation, items: list[tuple[CartItem, Dish]]
+) -> list[Order]:
+    """One order for each restaurant, all in the caller's transaction, so it's all or none."""
+    orders, now = [], time.time()
+    for restaurant_id, lines in _by_restaurant(items).items():
+        outlet = _outlet(restaurant_id, lines, user)
+        if orders:  # every order has its own confirmation, so the same one can't be used twice
+            confirmation = Confirmation(
+                user_id=user.id,
+                fingerprint=confirmation.fingerprint,
+                total=outlet.total,
+                step=confirmation.step,
+                state="used",
+                expires_at=now,
+            )
+            db.add(confirmation)
+            await db.flush()
+        order = Order(
+            user_id=user.id,
+            restaurant_id=restaurant_id,
+            confirmation_id=confirmation.id,
+            address=user.address,
+            total=outlet.total,
+            eta_minutes=outlet.eta_minutes,
+            placed_at=now,
+        )
+        db.add(order)
+        await db.flush()
+        for item, dish in lines:
+            db.add(
+                OrderItem(
+                    order_id=order.id,
+                    dish_id=dish.id,
+                    name=dish.name,
+                    price=dish.price,
+                    quantity=item.quantity,
+                )
+            )
+        orders.append(order)
+    return orders
 
 
 async def order_views(db: AsyncSession, orders: list[Order]) -> list[OrderView]:
@@ -425,6 +492,7 @@ async def order_views(db: AsyncSession, orders: list[Order]) -> list[OrderView]:
         lines[i.order_id].append(
             CartLine(
                 dish_id=i.dish_id,
+                restaurant_id=catalog.dishes[i.dish_id].restaurant_id,
                 name=i.name,
                 unit_price=i.price,
                 quantity=i.quantity,

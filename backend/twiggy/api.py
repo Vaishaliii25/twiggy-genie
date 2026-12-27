@@ -263,8 +263,13 @@ async def join_group(code: str, body: JoinGroup) -> dict[str, str]:
 
 
 @router.get("/groups/{code}/menu")
-async def group_menu(code: str, token: FriendToken) -> GroupMenu:
-    return await groups.menu(code, token)
+async def group_menu(
+    code: str,
+    token: FriendToken,
+    query: Annotated[str, Query(max_length=200)] = "",
+    restaurant_id: str = "",
+) -> GroupMenu:
+    return await groups.menu(code, token, query, restaurant_id)
 
 
 @router.put("/groups/{code}/dishes/{dish_id}")

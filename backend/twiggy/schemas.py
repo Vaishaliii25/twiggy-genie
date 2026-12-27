@@ -59,6 +59,7 @@ class Menu(BaseModel):
 
 class CartLine(BaseModel):
     dish_id: str
+    restaurant_id: str
     name: str
     unit_price: int
     quantity: int
@@ -66,12 +67,26 @@ class CartLine(BaseModel):
     spice_level: int
 
 
+class Outlet(BaseModel):
+    """One restaurant's part of a cart that has several."""
+
+    restaurant_id: str
+    restaurant_name: str
+    total: int
+    eta_minutes: int
+
+
 class CartView(BaseModel):
     restaurant_id: str | None = None
     restaurant_name: str | None = None
     items: list[CartLine] = Field(default_factory=list)
     total: int = 0
-    eta_minutes: int | None = None
+    eta_minutes: int | None = Field(None, description="Until the last restaurant delivers")
+    outlets: list[Outlet] = Field(
+        default_factory=list,
+        description="Only for a cart shared with friends that has several restaurants. Each one "
+        "becomes its own order.",
+    )
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -91,6 +106,13 @@ class StatusEvent(BaseModel):
     at: float = Field(description="Unix time")
 
 
+class PlacedOrder(BaseModel):
+    order_id: str
+    restaurant_name: str
+    total: int
+    eta_minutes: int
+
+
 class OrderView(BaseModel):
     order_id: str
     status: Status
@@ -103,6 +125,10 @@ class OrderView(BaseModel):
     eta_minutes: int
     can_cancel: bool
     history: list[StatusEvent]
+    also_placed: list[PlacedOrder] = Field(
+        default_factory=list,
+        description="Orders from other restaurants placed at the same time. Tell the user about each.",
+    )
 
 
 class UsualDish(BaseModel):
@@ -121,6 +147,7 @@ class OrderHistory(BaseModel):
 class GroupDish(BaseModel):
     dish_id: str
     name: str
+    restaurant_name: str
     quantity: int
     line_total: int
 
@@ -132,15 +159,21 @@ class GroupMember(BaseModel):
     total: int = 0
 
 
+class GroupOrder(BaseModel):
+    order_id: str
+    restaurant_name: str
+    status: Status
+    total: int
+    eta_minutes: int
+
+
 class GroupView(BaseModel):
     code: str
     state: Literal["open", "ordered", "closed"]
     host: str
-    restaurant_name: str
     members: list[GroupMember]
     total: int
-    order_status: Status | None
-    eta_minutes: int | None
+    orders: list[GroupOrder] = Field(description="One per restaurant, once the host has ordered")
 
 
 class HostGroup(BaseModel):
@@ -149,8 +182,9 @@ class HostGroup(BaseModel):
 
 
 class GroupMenu(BaseModel):
-    dishes: list[DishView]
-    hidden: int = Field(description="Dishes left out because they don't suit everyone")
+    restaurants: list[RestaurantHit]
+    hidden: int = Field(0, description="Dishes left out because they don't suit everyone")
+    nothing_matched: bool = Field(False, description="These are the closest dishes instead")
 
 
 class Profile(BaseModel):

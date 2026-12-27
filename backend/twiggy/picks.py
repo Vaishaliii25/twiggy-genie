@@ -51,7 +51,7 @@ async def host_changed(db: AsyncSession, host_id: str, dish_id: str, quantity: i
             pick.quantity -= taken
 
 
-async def ordered(db: AsyncSession, order: Order) -> None:
-    """The cart became an order, so friends can follow it but not add to it."""
-    if group := await open_group(db, order.user_id):
-        group.closed, group.order_id = True, order.id
+async def ordered(db: AsyncSession, host_id: str, orders: list[Order]) -> None:
+    """The cart has been ordered, so friends can follow it but not add to it."""
+    if group := await open_group(db, host_id):
+        group.closed, group.order_ids = True, [o.id for o in orders]

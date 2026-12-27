@@ -156,6 +156,11 @@ def wrong_fact_problem(detail: str, latest: dict[str, dict], preview_waiting: bo
     """`latest` is the newest result of each tool that worked in this turn."""
     if order := latest.get("place_order"):
         fallback = f"Your order is placed. {order_line(order)}"
+        for other in order.get("also_placed", []):
+            fallback += (
+                f"\n\nAlso placed: {other['restaurant_name']}, ₹{other['total']}, "
+                f"about {other['eta_minutes']} min."
+            )
     elif preview_waiting and (preview := latest.get("preview_order")):
         fallback = f"{order_line(preview['cart'])}\n\nShall I place the order?"
     elif found := latest.get("search_restaurants", {}).get("restaurants"):

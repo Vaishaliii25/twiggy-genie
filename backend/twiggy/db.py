@@ -79,7 +79,6 @@ class Cart(Base):
 
     __tablename__ = "carts"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
     # Limits the user stated for this order only, on top of their profile.
     avoid_allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
     diet: Mapped[str | None]
@@ -135,11 +134,10 @@ class Group(Base):
     __tablename__ = "group_orders"
     id: Mapped[str] = mapped_column(primary_key=True)
     host_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
-    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     created_at: Mapped[float]
     expires_at: Mapped[float]
     closed: Mapped[bool] = mapped_column(default=False)
-    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"))
+    order_ids: Mapped[list[str]] = mapped_column(JSON, default=list)  # one per restaurant
 
 
 class Guest(Base):
