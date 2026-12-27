@@ -36,8 +36,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         </h1>
         <p className="big">Tell Genie what you feel like eating.</p>
         <p>
-          It remembers your diet and allergies, shows you the order, and waits for your yes before
-          placing it.
+          Spicy, sweet or “kuch bhi”. Genie knows what you can’t eat, and never orders without your yes.
         </p>
         <button
           className="primary"
