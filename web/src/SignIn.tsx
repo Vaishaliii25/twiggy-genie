@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { api, session } from './api'
+import { Logo } from './Logo'
 import { ProfileFields, readProfile } from './ProfileFields'
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -31,10 +32,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className="signin">
       <section className="pitch">
+        <Logo />
         <h1>
           Twiggy <span>Genie</span>
         </h1>
-        <p className="big">Tell Genie what you feel like eating.</p>
+        <p className="big">Your wish is Genie’s command.</p>
         <p>
           Spicy, sweet or “kuch bhi”. Genie knows what you can’t eat, and never orders without your yes.
         </p>

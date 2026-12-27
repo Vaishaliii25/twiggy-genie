@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, session, stream } from './api'
 import { Chat } from './Chat'
+import { Logo } from './Logo'
 import { Panel } from './Panel'
 import { ProfileDialog } from './ProfileDialog'
 import { SignIn } from './SignIn'
@@ -114,6 +115,7 @@ function Home({ profile, onProfile, onSignOut }: HomeProps) {
   return (
     <div className="home">
       <header className="topbar">
+        <Logo />
         <h1>
           <span className="brand-first">Twiggy</span> <span>Genie</span>
         </h1>
