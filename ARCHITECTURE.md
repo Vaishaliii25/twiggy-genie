@@ -112,6 +112,10 @@ dish changes the cart, which makes the host's confirmation id useless until they
 - A friend's token only works for that one group. It can't sign in, preview or order.
 - Friends' names never reach the model, because a name could contain instructions.
 - Genie can't replace a cart that friends have added to.
+- Only a shared cart can hold dishes from several restaurants. `place_order` splits it into one order for
+  each restaurant in a single transaction, so a restaurant that has just closed stops them all.
+- One confirmation id covers the whole cart, and the ₹2,000 check uses the combined total. Splitting a
+  large order across restaurants doesn't avoid the second yes.
 
 ## Text in the dataset is untrusted
 
