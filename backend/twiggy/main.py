@@ -42,7 +42,8 @@ async def on_refusal(_: Request, refusal: Refusal) -> JSONResponse:
     return JSONResponse(refusal.body(), refusal.status)
 
 
-@app.get("/health")
+# Uptime monitors usually send HEAD requests.
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> dict[str, int | str]:
     return {"status": "ok", "restaurants": len(catalog.restaurants), "dishes": len(catalog.dishes)}
 
@@ -56,7 +57,7 @@ WEB = ROOT / "web" / "dist"
 if WEB.is_dir():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"))
 
-    @app.get("/", include_in_schema=False)
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def web_app() -> FileResponse:
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 

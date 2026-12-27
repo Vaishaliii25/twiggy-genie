@@ -181,6 +181,7 @@ API key is needed. It is only for evals: the app can't use it.
 free plan. In Render, choose New > Blueprint, connect this repo and enter `GROQ_API_KEY` when asked.
 
 - The free service sleeps after 15 minutes without traffic. The next request takes about a minute.
+  To keep it awake, have an uptime monitor open `/health` every 5 minutes.
 - Render deletes free databases after 30 days.
 - To use another model, change `GENIE_MODEL` in `render.yaml` and add its key in the Render dashboard.
 
