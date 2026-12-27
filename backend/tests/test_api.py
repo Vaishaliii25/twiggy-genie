@@ -101,3 +101,8 @@ async def test_order_events_push_each_status(http, monkeypatch):
         f"/api/orders/{order['order_id']}/events", headers={"Authorization": f"Bearer {other}"}
     )
     assert stolen.status_code == 404
+
+
+async def test_uptime_monitors_can_use_head(http):
+    answer = await http.head("/health")
+    assert answer.status_code == 200 and not answer.content
