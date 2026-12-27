@@ -1,12 +1,10 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import { api } from './api'
-import { Lines } from './Lines'
 import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
+import { PreviewCard } from './PreviewCard'
 import { Text } from './Text'
 import { ToolTrace } from './ToolTrace'
-import { noPreferences } from './ProfileFields'
-import type { Group, Message, Order, Plan, Preview, Profile } from './types'
+import type { Group, Message, Order } from './types'
 import type { useChat } from './useChat'
 import { useVoice } from './useVoice'
 
@@ -17,22 +15,16 @@ const STARTERS = [
   'Dinner for 6, two are Jain, under ₹3000',
 ]
 
-interface Suggestions {
-  meal: string
-  dishes: { dish_id: string; name: string; restaurant_name: string; price: number; eta_minutes: number }[]
-}
-
 interface Props {
   chat: ReturnType<typeof useChat>
-  profile: Profile
   orders: Order[]
   group: Group | null
   onCancel: (id: string) => Promise<void>
-  onPreferences: () => void
+  onClose: () => void
 }
 
-export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: Props) {
-  const { messages, busy, loading, say } = chat
+export function Chat({ chat, orders, group, onCancel, onClose }: Props) {
+  const { messages, busy, loading, say, restart } = chat
   const [draft, setDraft] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -59,7 +51,7 @@ export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: 
   }, [messages.length, quiet])
 
   const send = (text: string, aloud = false) => {
-    if (!text.trim() || busy || loading) return
+    if (!text.trim() || busy) return
     pinned.current = true
     quiet()
     setSpokenTo(aloud)
@@ -78,7 +70,15 @@ export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: 
   }
 
   return (
-    <main className="chat">
+    <section className="chat" aria-label="Genie">
+      <header>
+        <Logo />
+        <h2>Genie</h2>
+        <button onClick={restart} disabled={!messages.length}>
+          New chat
+        </button>
+        <button onClick={onClose}>Close Genie</button>
+      </header>
       <div
         className="log"
         ref={log}
@@ -90,20 +90,8 @@ export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: 
       >
         {!messages.length && !loading && (
           <div className="welcome">
-            <h2>{profile.name ? `Hungry, ${profile.name}?` : 'What are you hungry for?'}</h2>
-            <p>Don’t search for it. Just describe it, and Genie will find it.</p>
-            {noPreferences(profile) ? (
-              <section className="card preferences">
-                <p>
-                  <b>Add your default preferences.</b> Genie is showing all food for now. Tell it your diet,
-                  allergies and budget, and it will only suggest what suits you.
-                </p>
-                <button onClick={onPreferences}>Add preferences</button>
-              </section>
-            ) : (
-              <p className="muted">{describe(profile)}</p>
-            )}
-            <ForNow profile={profile} onPick={send} />
+            <h2>Your wish is my command</h2>
+            <p>Tell me what you feel like eating, how much to spend or how soon you need it.</p>
             <div className="starters">
               {STARTERS.map((text) => (
                 <button key={text} onClick={() => send(text)}>
@@ -153,7 +141,7 @@ export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: 
           <button
             type="button"
             className={voice.listening ? 'primary mic listening' : 'primary mic'}
-            disabled={busy || loading}
+            disabled={busy}
             aria-label={voice.listening ? 'Stop listening' : 'Speak to Genie'}
             title={voice.listening ? 'Stop listening' : 'Speak to Genie'}
             onClick={() =>
@@ -163,42 +151,11 @@ export function Chat({ chat, profile, orders, group, onCancel, onPreferences }: 
             <Microphone />
           </button>
         ) : (
-          <button className="primary" disabled={busy || loading || !draft.trim()}>
+          <button className="primary" disabled={busy || !draft.trim()}>
             Send
           </button>
         )}
       </form>
-    </main>
-  )
-}
-
-/** Dishes for this time of day. They already fit the profile, so a tap goes straight to a preview. */
-function ForNow({ profile, onPick }: { profile: Profile; onPick: (text: string) => void }) {
-  const [now, setNow] = useState<Suggestions | null>(null)
-  useEffect(() => {
-    let stale = false
-    api<Suggestions>('GET', '/suggestions')
-      .then((found) => !stale && setNow(found))
-      .catch(() => !stale && setNow(null))
-    return () => {
-      stale = true
-    }
-  }, [profile])
-  if (!now?.dishes.length) return null
-  return (
-    <section className="for-now" aria-label="Suggestions for now">
-      <h3>Time for {now.meal}</h3>
-      <div>
-        {now.dishes.map((d) => (
-          <button key={d.dish_id} onClick={() => onPick(`One ${d.name} from ${d.restaurant_name}`)}>
-            <b>{d.name}</b>
-            <span>{d.restaurant_name}</span>
-            <small>
-              ₹{d.price}, about {d.eta_minutes} min
-            </small>
-          </button>
-        ))}
-      </div>
     </section>
   )
 }
@@ -259,62 +216,4 @@ function Bubble({ message, working, group, orders, onYes, onEdit, onCancel }: Bu
       ))}
     </div>
   )
-}
-
-interface PreviewProps {
-  preview: Preview
-  plan?: Plan
-  group: Group | null
-  onYes: () => void
-  onEdit: () => void
-}
-
-function PreviewCard({ preview, plan, group, onYes, onEdit }: PreviewProps) {
-  const { cart } = preview
-  const count = cart.outlets.length
-  const guests = (dishId: string) =>
-    plan?.dishes.find((d) => d.dish_id === dishId)?.guests ??
-    group?.members
-      .filter((m) => m.dishes.some((d) => d.dish_id === dishId))
-      .map((m) => (m.guest_id ? m.name : 'you'))
-      .join(', ')
-  return (
-    <article className="card preview">
-      <header>
-        <h3>{count > 1 ? `${count} orders, one for each restaurant` : cart.restaurant_name}</h3>
-        <span>{cart.eta_minutes} min</span>
-      </header>
-      <Lines cart={cart}>
-        {(item) => (
-          <li key={item.dish_id}>
-            <span className="dish">
-              {item.quantity} × {item.name}
-              {guests(item.dish_id) && <small>For {guests(item.dish_id)}</small>}
-            </span>
-            <span className="price">₹{item.line_total}</span>
-          </li>
-        )}
-      </Lines>
-      <p className="total">
-        <span>Total, nothing to add</span> <b>₹{cart.total}</b>
-      </p>
-      <p className="muted">To {preview.delivery_address}</p>
-      {preview.needs_second_confirmation && (
-        <p className="warning">This is above your limit, so Genie will ask once more.</p>
-      )}
-      <div className="actions">
-        <button className="primary" onClick={onYes}>
-          {count > 1 ? `Place ${count} orders` : 'Place order'}
-        </button>
-        <button onClick={onEdit}>Change something</button>
-      </div>
-    </article>
-  )
-}
-
-function describe({ diet, allergens, city, budget }: Profile) {
-  const food = { veg: 'vegetarian', jain: 'Jain', eggetarian: 'eggetarian', nonveg: 'all' }[diet]
-  const avoid = allergens.length ? `, without ${allergens.join(', ').replaceAll('_', ' ')}` : ''
-  const limit = budget ? `, around ₹${budget}` : ''
-  return `Showing ${food} food in ${city}${avoid}${limit}.`
 }

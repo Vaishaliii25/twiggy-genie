@@ -18,13 +18,14 @@ flowchart LR
     mcp --> service[service.py<br/>all the rules]
   end
 
-  genie --> llm[Gemini or Groq]
+  genie --> llm[Claude, Gemini<br/>or Groq]
   service --> db[(Postgres<br/>or SQLite)]
   genie -->|saved chats| db
 ```
 
 - **One set of rules.** The REST API and the MCP tools both call `twiggy/service.py`. A rule added there
-  applies to the web app, Genie and every outside client.
+  applies to the web app, Genie and every outside client. Checking out in the web app without Genie
+  needs the same preview, confirmation id and second yes.
 - **Genie has no shortcut.** It connects to the MCP server with the user's own token, like Claude Desktop
   does. It runs in the same process, so this costs no network call.
 - **One server.** The API, MCP server, agent and built web app deploy together. That suits a small

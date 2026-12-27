@@ -10,6 +10,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code = '',
+    public body: any = null,
   ) {
     super(message)
   }
@@ -44,7 +46,7 @@ async function send(
     problem?.message ??
     (invalid && `${String(invalid.loc.at(-1))}: ${invalid.msg}`) ??
     'Something went wrong. Try again.'
-  throw new ApiError(message, response.status)
+  throw new ApiError(message, response.status, problem?.error, problem)
 }
 
 export async function api<T>(
