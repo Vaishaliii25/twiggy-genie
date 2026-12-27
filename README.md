@@ -154,11 +154,27 @@ uv run python -m evals.run --note "what changed"    # 58 conversations with the 
 
 `evals.run` covers the 40 sample intents and 18 longer conversations. It reports task success, rule
 violations, tool calls, latency and cost, and writes `evals/results/report.html`.
+The result files stay on your machine and aren't committed.
 
 | Suite | Result |
 |---|---|
 | Server guardrails, 39 profiles | 0 of 5,834 checks got through |
+| Genie on Claude Haiku 5.5 through OpenRouter, 2026-12-27 | 58 of 58 cases passed, 0 rule violations |
+| Genie on Claude Haiku 5.5 through the Claude CLI, 2026-12-27 | 58 of 58 cases passed, 0 rule violations |
 | Genie on Gemini 3.8 Flash | not run yet |
+
+| Per task or reply | OpenRouter | Claude CLI |
+|---|---|---|
+| Tool calls per task | 3.0 | 2.8 |
+| Model cost per task | $0.0026 | $0.0036 at API prices |
+| Time per reply, median | 4.0 s | 8.2 s |
+| Time per reply, 95th percentile | 7.1 s | 12.7 s |
+
+Each model setup was run once, and these cases were also used while building Genie, so expect a lower
+score on new requests.
+
+`GENIE_MODEL=claude-cli:haiku` runs the evals through the Claude Code CLI with your own sign-in, so no
+API key is needed. It is only for evals: the app can't use it.
 
 ## Deployment
 

@@ -61,7 +61,9 @@ def chat_model(name: str) -> BaseChatModel:
     else:
         # Groq's free tier has a low tokens-per-minute limit.
         retries = 10 if provider == "groq" else 3
-    return init_chat_model(name, temperature=0, max_retries=retries, timeout=60)
+    timeout = 60_000 if provider == "openrouter" else 60  # OpenRouter's is in milliseconds
+    temperature = None if "claude" in name else 0  # newer Claude models reject it
+    return init_chat_model(name, temperature=temperature, max_retries=retries, timeout=timeout)
 
 
 @asynccontextmanager

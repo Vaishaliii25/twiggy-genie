@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
+from genie import agent
 from genie.agent import run_turn, trim_deep_agents
 from twiggy.schemas import Profile
 
@@ -354,3 +355,15 @@ async def test_a_chat_can_be_reloaded(talk, http):
     other = (await http.post("/api/eval/token", json={"diet": "veg"})).json()["token"]
     empty = await http.get("/api/chat/c1", headers={"Authorization": f"Bearer {other}"})
     assert empty.json() == {"messages": [], "preview": None}
+
+
+async def test_openrouter_timeout_is_in_milliseconds(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    model = agent.chat_model.__wrapped__("openrouter:google/gemini-3.8-flash")
+    assert model.request_timeout == 60_000 and model.temperature == 0
+
+
+async def test_claude_gets_no_temperature(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    model = agent.chat_model.__wrapped__("openrouter:anthropic/claude-haiku-5.5")
+    assert model.temperature is None

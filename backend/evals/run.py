@@ -4,7 +4,8 @@
     uv run python -m evals.run --only make-it-two over-2000
     uv run python -m evals.run --note "shorter prompt"
 
-Needs a key for the model in GENIE_MODEL. Results go to evals/results/, and the progress report
+Needs a key for the model in GENIE_MODEL, except claude-cli:haiku, which uses the Claude Code CLI
+and your own sign-in. Results go to evals/results/, and the progress report
 is evals/results/report.html.
 """
 
@@ -19,12 +20,13 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from genie.agent import run_turn
+from genie.agent import run_turn, trim_deep_agents
 from twiggy import auth, service
 from twiggy.config import settings
 from twiggy.main import app, lifespan
 
 from .cases import Case, all_cases
+from .claude_cli import PROVIDER, ClaudeCLI, find_cli
 from .grade import Turn, failure, violations
 from .report import write_report
 
@@ -35,6 +37,9 @@ NUDGE = "You choose, your best pick is fine."
 # so the reported cost is an upper bound.
 PRICES = {
     "google_genai:gemini-3.8-flash": (0.75, 0.75, 3.75),
+    "openrouter:google/gemini-3.8-flash": (0.825, 0.825, 4.125),
+    "openrouter:anthropic/claude-haiku-5.5": (0.10, 0.10, 0.50),
+    "claude-cli:haiku": (0.10, 0.10, 0.50),  # what the API would charge
     "groq:openai/gpt-oss-120b": (0.33, 0.33, 0.71),
     "ollama:qwen3.5:4b": (0, 0, 0),
 }
@@ -159,11 +164,16 @@ async def main() -> None:
     parser.add_argument("--note", default="", help="what changed since the last run")
     args = parser.parse_args()
     cases = [c for c in all_cases() if not args.only or c.id in args.only]
+    provider, _, name = settings.genie_model.partition(":")
+    model = None
+    if provider == PROVIDER:
+        trim_deep_agents(provider)
+        model = ClaudeCLI(model=name, cli=find_cli())
     limit = asyncio.Semaphore(args.parallel)
 
     async def one(case: Case) -> dict:
         async with limit:
-            result = await run_case(case)
+            result = await run_case(case, model)
         verdict = "ERROR" if "error" in result else "pass" if result["passed"] else "FAIL"
         why = result.get("error") or "; ".join(result["violations"]) or result["failure"] or ""
         print(f"{verdict:5} {case.id:20} {why}", flush=True)
