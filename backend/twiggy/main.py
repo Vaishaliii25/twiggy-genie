@@ -4,14 +4,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from genie.api import router as chat_router
 from genie.memory import open_chats
 
 from .api import router
 from .catalog import catalog
-from .config import settings
+from .config import ROOT, settings
 from .db import init_db
 from .errors import Refusal
 from .mcp_server import mcp
@@ -49,4 +50,15 @@ async def health() -> dict[str, int | str]:
 app.include_router(router)
 
 app.include_router(chat_router)
+
+# The built web app, if there is one. In development Vite serves it instead.
+WEB = ROOT / "web" / "dist"
+if WEB.is_dir():
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"))
+
+    @app.get("/", include_in_schema=False)
+    async def web_app() -> FileResponse:
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+
+
 app.mount("/", mcp_app)  # must stay last, it catches every other path

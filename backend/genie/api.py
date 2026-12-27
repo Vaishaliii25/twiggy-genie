@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from twiggy.api import Credentials, CurrentUser
 from twiggy.service import profile_view
 
-from .agent import run_turn
+from .agent import run_turn, saved_chat
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger(__name__)
@@ -37,3 +37,9 @@ async def chat(user: CurrentUser, credentials: Credentials, body: ChatMessage) -
     return StreamingResponse(
         events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
     )
+
+
+@router.get("/chat/{conversation_id}")
+async def history(user: CurrentUser, conversation_id: str) -> dict:
+    """The conversation so far, so the app can show it again after a reload."""
+    return await saved_chat(user.id, conversation_id)
