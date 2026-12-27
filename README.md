@@ -9,6 +9,8 @@ A food delivery backend that AI assistants can order from. Built for India AI Op
 - **Genie**: a chat agent that orders through the MCP server
 - **Web app**: chat with Genie, a live cart and order tracking (React)
 
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together and why.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, and Node.js 22.12 or newer.
