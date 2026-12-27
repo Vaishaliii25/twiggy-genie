@@ -1,10 +1,10 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { ApiError, api } from './api'
 import { Members } from './Group'
-import { Logo } from './Logo'
 import { Steps } from './OrderCard'
 import { Quantity, Spice } from './Panel'
 import { FoodFields } from './ProfileFields'
+import { Twig } from './Twig'
 import type { Group, GroupMenu } from './types'
 
 interface Friend {
@@ -71,10 +71,8 @@ export function FriendPage({ code }: { code: string }) {
   return (
     <div className="friend">
       <header className="topbar">
-        <Logo />
-        <h1>
-          <span className="brand-first">Twiggy</span> <span>Genie</span>
-        </h1>
+        <Twig />
+        <h1>Twiggy</h1>
       </header>
       <main>
         {group && (
@@ -104,7 +102,7 @@ export function FriendPage({ code }: { code: string }) {
                   <input name="name" maxLength={30} required autoComplete="given-name" />
                 </label>
                 <FoodFields />
-                <small>Genie only shows you dishes that fit. Others see your name and dishes, not this.</small>
+                <small>Twiggy only shows you dishes that fit. Others see your name and dishes, not this.</small>
                 <button className="primary">See the menu</button>
               </form>
             )}

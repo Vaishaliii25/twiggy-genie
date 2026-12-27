@@ -60,7 +60,7 @@ export function ProfileFields({ profile }: { profile?: Profile }) {
           defaultValue={profile?.budget ?? ''}
           placeholder="Optional"
         />
-        <small>Genie asks twice before going over it.</small>
+        <small>You’ll be asked twice before going over it.</small>
       </label>
     </>
   )

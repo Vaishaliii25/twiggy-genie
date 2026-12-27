@@ -74,7 +74,7 @@ export function Panel(props: Props) {
             </button>
           </>
         ) : (
-          <p className="muted">Nothing here yet. Tell Genie what you’re craving.</p>
+          <p className="muted">Nothing here yet. Add a dish, or ask Genie.</p>
         )}
         {!group && (
           <button className="wide" onClick={() => share(true)}>

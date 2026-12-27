@@ -33,13 +33,11 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     <main className="signin">
       <section className="pitch">
         <Logo />
-        <h1>
-          Twiggy <span>Genie</span>
-        </h1>
-        <p className="big">Your wish is Genie’s command.</p>
+        <h1>Twiggy</h1>
+        <p className="big">Good food, and a genie to find it.</p>
         <p>
-          No searching, no scrolling. Describe what you’re craving and Genie finds it. It skips what you
-          can’t eat, and orders only when you say yes.
+          Order from restaurants across your city. Or tell Genie what you’re craving: it finds the dish,
+          skips what you can’t eat and orders only when you say yes.
         </p>
         <button
           className="primary"

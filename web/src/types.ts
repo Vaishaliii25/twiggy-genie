@@ -71,8 +71,35 @@ export interface Dish {
   dish_id: string
   name: string
   price: number
+  veg_type: 'veg' | 'egg' | 'nonveg'
   spice_level: number
+  allergens: string[]
+  rating: number
   eta_minutes: number
+}
+
+export interface MenuDish extends Dish {
+  can_order: boolean
+}
+
+export interface Restaurant {
+  restaurant_id: string
+  name: string
+  city: string
+  cuisine: string
+  rating: number
+  is_open: boolean
+  open_hours: string
+  distance_km: number
+}
+
+export interface RestaurantHit extends Restaurant {
+  dishes: Dish[]
+}
+
+export interface Menu {
+  restaurant: Restaurant
+  dishes: MenuDish[]
 }
 
 export interface Group {
