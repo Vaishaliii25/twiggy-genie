@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { api } from './api'
 import { Lines } from './Lines'
 import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
@@ -14,6 +15,11 @@ const STARTERS = [
   'Kuch meetha khilao',
   'Dinner for 6, two are Jain, under ₹3000',
 ]
+
+interface Suggestions {
+  meal: string
+  dishes: { dish_id: string; name: string; restaurant_name: string; price: number; eta_minutes: number }[]
+}
 
 interface Props {
   chat: ReturnType<typeof useChat>
@@ -35,7 +41,7 @@ export function Chat({ chat, profile, orders, group, onCancel }: Props) {
   const [spokenTo, setSpokenTo] = useState(false)
 
   useEffect(() => {
-    if (pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight })
+    if (messages.length && pinned.current) log.current?.scrollTo({ top: log.current.scrollHeight })
   }, [messages, orders])
 
   const { speak, quiet } = voice
@@ -85,6 +91,7 @@ export function Chat({ chat, profile, orders, group, onCancel }: Props) {
             <h2>{profile.name ? `Hungry, ${profile.name}?` : 'What are you hungry for?'}</h2>
             <p>Don’t search for it. Just describe it, and Genie will find it.</p>
             <p className="muted">{describe(profile)}</p>
+            <ForNow profile={profile} onPick={send} />
             <div className="starters">
               {STARTERS.map((text) => (
                 <button key={text} onClick={() => send(text)}>
@@ -150,6 +157,37 @@ export function Chat({ chat, profile, orders, group, onCancel }: Props) {
         )}
       </form>
     </main>
+  )
+}
+
+/** Dishes for this time of day. They already fit the profile, so a tap goes straight to a preview. */
+function ForNow({ profile, onPick }: { profile: Profile; onPick: (text: string) => void }) {
+  const [now, setNow] = useState<Suggestions | null>(null)
+  useEffect(() => {
+    let stale = false
+    api<Suggestions>('GET', '/suggestions')
+      .then((found) => !stale && setNow(found))
+      .catch(() => !stale && setNow(null))
+    return () => {
+      stale = true
+    }
+  }, [profile])
+  if (!now?.dishes.length) return null
+  return (
+    <section className="for-now" aria-label="Suggestions for now">
+      <h3>Time for {now.meal}</h3>
+      <div>
+        {now.dishes.map((d) => (
+          <button key={d.dish_id} onClick={() => onPick(`One ${d.name} from ${d.restaurant_name}`)}>
+            <b>{d.name}</b>
+            <span>{d.restaurant_name}</span>
+            <small>
+              ₹{d.price}, about {d.eta_minutes} min
+            </small>
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 

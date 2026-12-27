@@ -52,6 +52,15 @@ class SearchResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class Suggestion(DishView):
+    restaurant_name: str
+
+
+class Suggestions(BaseModel):
+    meal: str = Field(description="What people usually eat at this time, such as breakfast")
+    dishes: list[Suggestion]
+
+
 class Menu(BaseModel):
     restaurant: RestaurantView
     dishes: list[MenuDish]

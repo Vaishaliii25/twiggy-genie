@@ -137,6 +137,13 @@ allergies, and add dishes from any open restaurant in the host's city.
 - Everyone sees who added what, their share of the bill, and the order's status.
 - The link works for three hours, or until the host orders or stops sharing. Anyone with it can join.
 
+## Time of day
+
+The start screen offers three dishes for the current meal in India: breakfast, lunch, an evening snack,
+dinner or a late-night bite. They fit the user's diet, allergies and budget, and one tap leads to a
+preview. If the user only says "I'm hungry", Genie suggests food for that time too. Anything they ask
+for matters more than the time.
+
 ## Tests and evals
 
 ```sh

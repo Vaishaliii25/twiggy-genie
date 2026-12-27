@@ -85,3 +85,68 @@ def test_true_lines_about_an_order_pass(reply):
 )
 def test_wrong_lines_about_an_order_are_caught(reply, detail):
     assert detail in wrong_fact(reply, ORDERED)
+
+
+def _found(restaurant_id: str, name: str, *dishes: tuple[str, int, int]) -> dict:
+    return {
+        "restaurant_id": restaurant_id,
+        "name": name,
+        "dishes": [{"name": n, "price": p, "eta_minutes": m} for n, p, m in dishes],
+    }
+
+
+LUNCH = {
+    "restaurants": [
+        _found("R019", "Royal Co 19", ("Veg Hakka Noodles", 286, 42)),
+        _found("R043", "Grill Co 43", ("Chole Bhature (Combo)", 286, 32)),
+        _found("R025", "Dosa Co 25", ("Chole Bhature", 272, 51)),
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    ("reply", "detail"),
+    [
+        ("1. **Chole Bhature (Combo)** – Royal Co, ₹286, 39 min", "It is from dosa co or grill co"),
+        ("Chole Bhature from Grill Co 43, ₹272", "₹272"),
+        ("Chole Bhature from Dosa Co 25, ₹272, 32 min", "32 minutes"),
+        ("Chole Bhature from Grill Co 43, ₹286, 32 min", None),
+        ("Royal Co 19 has no Chole Bhature.", None),
+        ("Chole Bhature is ₹272 at Dosa Co 25 or ₹286 at Grill Co 43.", None),
+    ],
+)
+def test_a_dish_must_come_from_the_restaurant_named(reply, detail):
+    wrong = wrong_fact(reply, known_facts([LUNCH], []))
+    assert wrong is None if detail is None else detail in wrong
+
+
+def test_refusal_alternatives_without_a_restaurant_are_not_guessed_at():
+    refusal = {"error": "X", "alternatives": [{"dish_id": "D9", "name": "Idli", "price": 184}]}
+    known = known_facts([LUNCH, refusal], [])
+    assert wrong_fact("Royal Co 19 also has Idli for ₹184.", known) is None
+
+
+def test_a_cart_with_several_restaurants():
+    def outlet(restaurant_id, name, total, eta):
+        names = {"restaurant_id": restaurant_id, "restaurant_name": name}
+        return {**names, "total": total, "eta_minutes": eta}
+
+    cart = {
+        "restaurant_id": "R1",
+        "restaurant_name": "Sweet Corner 85 and Tadka Cafe 73",
+        "items": [
+            {"dish_id": "D1", "restaurant_id": "R1", "name": "Masala Dosa", "unit_price": 272},
+            {"dish_id": "D2", "restaurant_id": "R2", "name": "Dal Makhani", "unit_price": 409},
+        ],
+        "total": 681,
+        "eta_minutes": 31,
+        "outlets": [
+            outlet("R1", "Sweet Corner 85", 272, 19),
+            outlet("R2", "Tadka Cafe 73", 409, 31),
+        ],
+    }
+    known = known_facts([{"cart": cart}], [])
+    right = "Masala Dosa from Sweet Corner 85, ₹272, 19 min\nDal Makhani from Tadka Cafe 73, ₹409, 31 min"
+    assert wrong_fact(right, known) is None
+    assert wrong_fact("₹681 from Sweet Corner 85 and Tadka Cafe 73, about 31 min.", known) is None
+    assert "tadka cafe" in wrong_fact("Dal Makhani from Sweet Corner 85, ₹409", known)

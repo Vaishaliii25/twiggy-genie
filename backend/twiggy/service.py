@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 from collections import Counter
+from datetime import datetime
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,7 @@ from .config import settings
 from .db import Cart, CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Session, User
 from .errors import Refusal
 from .geo import travel_minutes
+from .mealtime import meal_at
 from .picks import friends_dishes, host_changed, open_group, ordered
 from .rules import canonical_allergens
 from .schemas import (
@@ -29,6 +31,8 @@ from .schemas import (
     Profile,
     SearchResult,
     StatusEvent,
+    Suggestion,
+    Suggestions,
     UsualDish,
 )
 
@@ -169,6 +173,20 @@ async def search(
     async with Session() as db:
         user = await _user(db, user_id)
     return catalog.search(filters, diner_for(user, None, avoid_allergens, diet))
+
+
+async def suggestions(user_id: str, now: datetime) -> Suggestions:
+    """Dishes for this time of day, within the user's profile and budget."""
+    async with Session() as db:
+        user = await _user(db, user_id)
+    meal = meal_at(now)
+    return Suggestions(
+        meal=meal.name,
+        dishes=[
+            Suggestion(**dish.model_dump(), restaurant_name=restaurant.name)
+            for restaurant, dish in catalog.suggest(meal.search, user.budget, diner_for(user))
+        ],
+    )
 
 
 async def get_menu(
