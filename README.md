@@ -154,6 +154,7 @@ uv run python -m evals.run --note "what changed"    # 58 conversations with the 
 
 `evals.run` covers the 40 sample intents and 18 longer conversations. It reports task success, rule
 violations, tool calls, latency and cost, and writes `evals/results/report.html`.
+The result files stay on your machine and aren't committed.
 
 | Suite | Result |
 |---|---|
@@ -182,6 +183,7 @@ free plan. In Render, choose New > Blueprint, connect this repo and enter `OPENR
 when asked.
 
 - The free service sleeps after 15 minutes without traffic. The next request takes about a minute.
+  To keep it awake, have an uptime monitor open `/health` every 5 minutes.
 - Render deletes free databases after 30 days.
 - To use another model, first add its key in the Render dashboard, then change `GENIE_MODEL` in
   `render.yaml`.
