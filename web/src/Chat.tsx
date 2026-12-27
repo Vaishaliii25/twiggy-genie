@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { Logo } from './Logo'
 import { OrderCard } from './OrderCard'
 import { Text } from './Text'
 import { ToolTrace } from './ToolTrace'
@@ -6,8 +7,8 @@ import type { Message, Order, Plan, Preview, Profile } from './types'
 import type { useChat } from './useChat'
 
 const STARTERS = [
-  'Something spicy under ₹300',
-  'One masala dosa',
+  'Spicy, under ₹300, in 30 minutes',
+  'A filling lunch that isn’t spicy',
   'Kuch meetha khilao',
   'Dinner for 6, two are Jain, under ₹3000',
 ]
@@ -62,6 +63,7 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
         {!messages.length && !loading && (
           <div className="welcome">
             <h2>{profile.name ? `Hungry, ${profile.name}?` : 'What are you hungry for?'}</h2>
+            <p>Don’t search for it. Just describe it, and Genie will find it.</p>
             <p className="muted">{describe(profile)}</p>
             <div className="starters">
               {STARTERS.map((text) => (
@@ -92,7 +94,7 @@ export function Chat({ chat, profile, orders, onCancel }: Props) {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Ask in English or Hinglish"
+          placeholder="Describe what you’re craving"
           aria-label="Message Genie"
         />
         <button className="primary" disabled={busy || loading || !draft.trim()}>
@@ -124,10 +126,8 @@ function Bubble({ message, working, order, onYes, onEdit, onCancel }: BubbleProp
       ) : (
         working && (
           <p className="thinking">
-            <i />
-            <i />
-            <i />
-            <span className="hidden">Genie is working</span>
+            <Logo />
+            Genie is on it…
           </p>
         )
       )}

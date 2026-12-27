@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { api, session } from './api'
+import { Logo } from './Logo'
 import { ProfileFields, readProfile } from './ProfileFields'
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -31,13 +32,14 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className="signin">
       <section className="pitch">
+        <Logo />
         <h1>
           Twiggy <span>Genie</span>
         </h1>
-        <p className="big">Tell Genie what you feel like eating.</p>
+        <p className="big">Your wish is Genie’s command.</p>
         <p>
-          It remembers your diet and allergies, shows you the order, and waits for your yes before
-          placing it.
+          No searching, no scrolling. Describe what you’re craving and Genie finds it. It skips what you
+          can’t eat, and orders only when you say yes.
         </p>
         <button
           className="primary"
@@ -46,7 +48,6 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         >
           Try it without an account
         </button>
-        <small>Opens a vegetarian profile in Bengaluru with a peanut allergy. You can change it.</small>
       </section>
       <form className="card" onSubmit={submit}>
         <h2>{creating ? 'Create your account' : 'Log in'}</h2>

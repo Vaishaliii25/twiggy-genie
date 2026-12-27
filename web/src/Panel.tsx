@@ -74,7 +74,7 @@ export function Panel({ open, cart, orders, busy, onChange, onCancel, onCheckout
             </button>
           </>
         ) : (
-          <p className="muted">Nothing here yet. Ask Genie for a dish.</p>
+          <p className="muted">Nothing here yet. Tell Genie what you’re craving.</p>
         )}
         {error && (
           <p className="error" role="alert">
