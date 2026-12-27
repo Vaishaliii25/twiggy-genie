@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 MINUTES_SLACK = 5  # "about 40 min" is fine for 39
 MAX_QUANTITY = 20
 _SIZE = re.compile(r" \([^)]*\)$")
+_BRANCH = re.compile(r" \d+$")  # "Tadka Cafe 73" is often called "Tadka Cafe"
 _AMOUNT = re.compile(r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:rupees|rupaye|rs\b|रुपये)")
 _MINUTES = re.compile(r"(\d+)\s*-?\s*(?:min(?:ute)?s?|मिनट)\b")
 _LIST_ITEM = re.compile(r"\s*(?:\d+[.)]|[-•*]\s|\d\ufe0f?\u20e3)")
@@ -17,29 +18,46 @@ _LIST_ITEM = re.compile(r"\s*(?:\d+[.)]|[-•*]\s|\d\ufe0f?\u20e3)")
 class Known:
     prices: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
     minutes: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
+    # The same for each restaurant, including its orders.
+    place_prices: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
+    place_minutes: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
     totals: set[int] = field(default_factory=set)
     order_minutes: set[int] = field(default_factory=set)
     # Numbers from the user, such as their limits and budget.
     stated: set[int] = field(default_factory=set)
 
-    def read(self, value) -> None:
+    def read(self, value, place: str = "") -> None:
         """Collect every price and time in a tool result."""
         if isinstance(value, list):
             for part in value:
-                self.read(part)
+                self.read(part, place)
         if not isinstance(value, dict):
             return
+        place = _restaurant(value) or place
         price = value.get("price") or value.get("unit_price")
+        eta, total = value.get("eta_minutes"), value.get("total")
         if price and value.get("name"):
             name = _SIZE.sub("", value["name"]).lower()
             self.prices[name].add(price)
-            if eta := value.get("eta_minutes"):
+            if eta:
                 self.minutes[name].add(eta)
         else:
-            self.totals |= {value["total"]} if value.get("total") else set()
-            self.order_minutes |= {value["eta_minutes"]} if value.get("eta_minutes") else set()
+            self.totals |= {total} if total else set()
+            self.order_minutes |= {eta} if eta else set()
+        if place:
+            self.place_prices[place] |= {price or total} - {None, 0}
+            self.place_minutes[place] |= {eta, value.get("travel_minutes")} - {None}
         for part in value.values():
-            self.read(part)
+            self.read(part, place)
+
+
+def _restaurant(value: dict) -> str:
+    """The restaurant a tool result is about, or "" if it doesn't say."""
+    nested = value.get("restaurant")
+    name = value.get("restaurant_name") or (nested.get("name") if isinstance(nested, dict) else "")
+    if not name and value.get("restaurant_id") and not value.get("dish_id"):
+        name = value.get("name")
+    return _BRANCH.sub("", name or "").lower()
 
 
 def known_facts(results: Iterable[dict], user_texts: Iterable[str]) -> Known:
@@ -58,6 +76,8 @@ def wrong_fact(reply: str, known: Known) -> str | None:
         dishes = set(re.findall(names, line)) if names else set()
         amounts = {_number(a or b) for a, b in _AMOUNT.findall(line)}
         if not dishes:
+            if detail := _wrong_about_order(line, amounts, known):
+                return detail
             if amounts and _LIST_ITEM.match(line) and not amounts <= known.totals | known.stated:
                 return f"No tool result has this: {line.strip()!r}."
             continue
@@ -74,6 +94,28 @@ def wrong_fact(reply: str, known: Known) -> str | None:
         for said in map(int, _MINUTES.findall(line)):
             if times and min(abs(said - t) for t in times) > MINUTES_SLACK:
                 return f"{said} minutes is not a delivery time the tools gave for {named}."
+    return None
+
+
+def _wrong_about_order(line: str, amounts: set[int], known: Known) -> str | None:
+    """Check a line that names no dish, but names a restaurant or gives an order's total."""
+    said = set(map(int, _MINUTES.findall(line)))
+    places = [p for p in known.place_minutes if re.search(rf"\b{re.escape(p)}\b", line)]
+    if amounts & known.totals:
+        times = known.order_minutes
+    else:
+        times = set().union(*(known.place_minutes[p] for p in places))
+    if places:
+        prices = set().union(*(known.place_prices[p] for p in places))
+        allowed = {p * n for p in prices for n in range(1, MAX_QUANTITY + 1)}
+        allowed |= known.totals | known.stated
+        allowed |= {abs(a - b) for a in prices | known.totals for b in known.stated}
+        if prices and (wrong := amounts - allowed):
+            return f"₹{min(wrong)} is not a price from {' or '.join(places)}."
+    for minutes in sorted(said - known.stated):
+        if times and min(abs(minutes - t) for t in times) > MINUTES_SLACK:
+            right = " or ".join(map(str, sorted(times)))
+            return f"{minutes} minutes is wrong. The tools say {right}."
     return None
 
 
