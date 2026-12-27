@@ -445,6 +445,30 @@ legend {
 .composer button {
   min-height: 44px;
 }
+.mic {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+}
+.mic.listening {
+  background: var(--chilli);
+  border-color: var(--chilli);
+  color: var(--surface);
+  animation: pulse-ring 1.4s infinite;
+}
+@keyframes pulse-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--chilli) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+.voice-note {
+  padding: 0 max(20px, calc((100% - 720px) / 2));
+  color: var(--muted);
+  font-size: 0.9rem;
+}
 
 /* Cards and panel */
 .lines {

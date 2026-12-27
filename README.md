@@ -7,7 +7,7 @@ A food delivery backend that AI assistants can order from. Built for India AI Op
 - **Twiggy API**: restaurants, menus, carts, orders and an order status simulator (FastAPI)
 - **MCP server**: the same features as MCP tools, with a bearer token per user
 - **Genie**: a chat agent that orders through the MCP server
-- **Web app**: chat with Genie, a live cart and order tracking (React)
+- **Web app**: chat with Genie by typing or speaking, a live cart and order tracking (React)
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together and why.
 
@@ -112,6 +112,16 @@ Genie adds its own layer (`genie/gate.py`):
   them to the prompt when they apply.
 - Chats are saved in the same Postgres database, or in a second file next to the SQLite one.
 - `GENIE_BACKUP_MODEL` names a model that answers when the main one fails. Evals never use it.
+
+## Voice
+
+Tap the microphone and say what you want. Genie reads its answer aloud when you speak to it, and stays
+silent when you type. The microphone never opens by itself, so a voice in the background can't confirm
+an order.
+
+This uses the browser's own speech features (`web/src/useVoice.ts`). In some browsers, such as Chrome,
+the audio is sent to the browser's maker to be turned into text. Where a browser can't do this, the
+microphone is hidden.
 
 ## Tests and evals
 
