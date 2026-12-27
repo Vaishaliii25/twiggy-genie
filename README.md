@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-**Live app:** https://twiggy-genie-p7uj.onrender.com (the first visit can take a minute to load)
+**Live app:** https://twiggy-genie-p7uj.onrender.com
 
 Twiggy is a food delivery app that AI assistants can order from. Genie is its own assistant. Built for
 India AI Open, Round 2.
