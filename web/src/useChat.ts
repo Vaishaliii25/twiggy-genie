@@ -116,10 +116,10 @@ function applyEvent(m: Message, event: ChatEvent): Partial<Message> {
       return { text: kept + event.text }
     }
     case 'tool_start': {
-      const { id, name, args } = event
+      const { id, name } = event
       // Text before a tool call is a separate thought.
       const text = m.text && !m.text.endsWith('\n\n') ? `${m.text}\n\n` : m.text
-      return { text, tools: [...m.tools, { id, name, args, state: 'running' }] }
+      return { text, tools: [...m.tools, { id, name, state: 'running' }] }
     }
     case 'tool_end': {
       const tools = m.tools.map((t) =>
@@ -127,7 +127,7 @@ function applyEvent(m: Message, event: ChatEvent): Partial<Message> {
           ? {
               ...t,
               state: event.error ? ('refused' as const) : ('done' as const),
-              note: event.error ? event.result?.message : summary(event.name, event.result),
+              note: event.error ? undefined : summary(event.name, event.result),
             }
           : t,
       )
@@ -150,7 +150,7 @@ function applyEvent(m: Message, event: ChatEvent): Partial<Message> {
 function summary(name: string, result: any): string | undefined {
   switch (name) {
     case 'search_restaurants':
-      return result.match_count ? `${result.match_count} dishes fit` : result.no_match_reason
+      return result.match_count ? `${result.match_count} dishes fit` : 'Nothing fits'
     case 'get_menu':
       return `${result.dishes.length} dishes at ${result.restaurant.name}`
     case 'add_to_cart':
