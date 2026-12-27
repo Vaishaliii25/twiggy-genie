@@ -6,7 +6,6 @@ from datetime import datetime
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 from deepagents import (
@@ -27,6 +26,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from twiggy.config import settings
+from twiggy.mealtime import meal_at, now_in_india
 from twiggy.schemas import Profile
 
 from . import memory
@@ -85,10 +85,12 @@ async def _twiggy(token: str) -> AsyncIterator[ClientSession]:
 def _facts(profile: Profile, cart: dict, now: datetime) -> str:
     items = ", ".join(f"{i['quantity']} x {i['name']} ({i['dish_id']})" for i in cart["items"])
     in_cart = f"{items} from {cart['restaurant_name']}, ₹{cart['total']}" if items else "empty"
+    meal = meal_at(now)
     budget = f"₹{profile.budget}" if profile.budget else "not set"
     return "\n".join(
         [
             f"Time in India: {now:%A %H:%M}",
+            f"Usual food at this time: {meal.name} (search for {meal.search!r})",
             f"User: {profile.name or 'name not given'}, in {profile.city}",
             f"Diet: {profile.diet}",
             f"Allergic to: {', '.join(profile.allergens) or 'nothing'}",
@@ -117,7 +119,7 @@ async def _build(
 
     cart, history = await call("view_cart"), await call("get_order_history", limit=1)
     tools = await load_mcp_tools(session)
-    facts = _facts(profile, cart, datetime.now(ZoneInfo("Asia/Kolkata")))
+    facts = _facts(profile, cart, now_in_india())
     cap = settings.max_tool_calls
     planner = build_planner(model, tools, _middleware(PlannerGate(facts, cap, count), backup))
 

@@ -47,7 +47,25 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("comfort", "comforting"), _COMFORT),
     **dict.fromkeys(("seafood",), ("Prawn Curry", "Crab Masala", "Fish Fry")),
 }
-MEALS = {"lunch", "dinner", "meal", "main", "khana"}
+_MEAL_IN_ITSELF = (
+    "Hyderabadi Chicken Biryani", "Mutton Biryani", "Veg Dum Biryani", "Paneer Biryani",
+    "Egg Biryani", "Veg Thali (Coastal)", "Lemon Rice", "Millet Khichdi",
+    "Jeera Rice", "Quinoa Salad",
+)  # fmt: skip
+_LUNCH = (
+    *_MEAL_IN_ITSELF, "Chole Bhature", "Egg Fried Rice", "Schezwan Fried Rice", "Veg Hakka Noodles",
+    "Grilled Chicken Bowl",
+)  # fmt: skip
+_DINNER = (
+    *_MEAL_IN_ITSELF, *_CURRY, "Chilli Paneer", "Veg Hakka Noodles", "Veg Manchurian",
+    "Schezwan Fried Rice", "Kung Pao Chicken",
+)  # fmt: skip
+# These words match everything except desserts, with the dishes listed here first.
+MEALS: dict[str, tuple[str, ...]] = {
+    "lunch": _LUNCH,
+    "dinner": _DINNER,
+    **dict.fromkeys(("meal", "main", "khana"), (*_LUNCH, *_CURRY)),
+}
 SPICY = {"spicy", "hot", "teekha", "tikha", "fiery"}
 MILD = {"mild", "bland"}
 FILLER = set(
@@ -55,7 +73,7 @@ FILLER = set(
     "of in to food dish dishes nice good tasty best great one two three four plate plates "
     "from under below near nearby quick fast cheap restaurant restaurants place kuch "
     "chahiye mujhe khana ka ki ke office family friends us we favourite favorite popular "
-    "recommended".split()
+    "recommended now today tonight morning afternoon evening late night midnight".split()
 )
 PREDICATES: dict[str, Callable[[Dish], bool]] = {
     **dict.fromkeys(("veg", "vegetarian", "veggie"), lambda d: d.veg_type == "veg"),
@@ -183,6 +201,19 @@ class Catalog:
         if len(self._cache) > 2000:
             self._cache.popitem(last=False)
         return result.model_copy(deep=True)
+
+    def suggest(self, meal: str, max_price: int | None, diner: Diner, limit: int = 3):
+        """Different dishes for a meal, each from a different restaurant, best first."""
+        suitable = CONCEPTS.get(meal) or MEALS[meal]
+        found = self.search(Filters(meal, max_price=max_price, limit=20), diner)
+        picks: dict[str, tuple[RestaurantHit, DishView]] = {}
+        for r in found.restaurants:
+            for d in r.dishes:
+                name = _base(d.name)
+                if name in suitable and name not in picks:
+                    picks[name] = (r, d)
+                    break
+        return list(picks.values())[:limit]
 
     def _search(self, f: Filters, diner: Diner) -> SearchResult:
         local = [r for r in self.restaurants.values() if r.city == diner.city]
@@ -323,6 +354,8 @@ class Catalog:
         return []
 
     def _hits(self, dishes: list[Dish], f: Filters, diner: Diner, limit: int | None = None):
+        first_choice = {n for w in _words(f.query) for n in MEALS.get(w, ())}
+
         def rank(d: Dish) -> tuple:
             view = self.dish_view(d, diner)
             r = self.restaurants[d.restaurant_id]
@@ -330,7 +363,8 @@ class Catalog:
             first = {"price": d.price, "eta": view.eta_minutes, "rating": -r.rating}.get(
                 f.sort, score
             )
-            return first, score, d.id
+            suits_meal = f.sort == "best" and _base(d.name) in first_choice
+            return not suits_meal, first, score, d.id
 
         grouped: dict[str, list[Dish]] = defaultdict(list)
         for d in sorted(dishes, key=rank):

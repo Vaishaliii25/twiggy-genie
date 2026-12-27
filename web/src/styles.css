@@ -329,6 +329,26 @@ legend {
   min-height: 44px;
   text-align: left;
 }
+.for-now {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.for-now div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.for-now button {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 14px;
+  text-align: left;
+}
+.for-now small {
+  margin-top: 4px;
+}
 .bubble {
   overflow-wrap: anywhere;
 }
@@ -691,6 +711,13 @@ dialog::backdrop {
   }
 }
 @media (max-width: 440px) {
+  .for-now button {
+    padding: 8px 12px;
+    gap: 0;
+  }
+  .for-now small {
+    margin-top: 0;
+  }
   .topbar .brand-first {
     display: none;
   }

@@ -14,6 +14,7 @@ from .catalog import Filters
 from .config import settings
 from .db import User
 from .errors import Refusal
+from .mealtime import now_in_india
 from .rules import Diet
 from .schemas import (
     CartView,
@@ -26,6 +27,7 @@ from .schemas import (
     OrderView,
     Profile,
     SearchResult,
+    Suggestions,
 )
 
 router = APIRouter(prefix="/api")
@@ -166,6 +168,11 @@ async def restaurants(
         min_spice, max_spice, sort, limit,
     )  # fmt: skip
     return await service.search(user.id, filters)
+
+
+@router.get("/suggestions")
+async def suggestions(user: CurrentUser) -> Suggestions:
+    return await service.suggestions(user.id, now_in_india())
 
 
 @router.get("/restaurants/{restaurant_id}/menu")
