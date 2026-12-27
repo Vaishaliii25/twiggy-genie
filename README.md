@@ -123,6 +123,16 @@ This uses the browser's own speech features (`web/src/useVoice.ts`). In some bro
 the audio is sent to the browser's maker to be turned into text. Where a browser can't do this, the
 microphone is hidden.
 
+## Group orders
+
+Add a dish, then choose "Order with friends" to get a link. Friends open it without an account, enter
+their diet and allergies, and add their own dishes from the same restaurant.
+
+- A dish has to suit the friend who adds it and the host.
+- Only the host can order. If a friend changes the cart after a preview, the host has to review it again.
+- Everyone sees who added what, their share of the bill, and the order's status.
+- The link works for three hours, or until the host orders or stops sharing. Anyone with it can join.
+
 ## Tests and evals
 
 ```sh
